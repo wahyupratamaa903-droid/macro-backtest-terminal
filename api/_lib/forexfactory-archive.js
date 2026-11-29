@@ -27,6 +27,24 @@ const INDICATORS = [
   }
 ];
 
+function getExactUsReleaseTimeWIB(wibDateISO, code) {
+  const [y, m, d] = wibDateISO.split('-').map(Number);
+  const probeUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const tzParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    timeZoneName: 'shortOffset'
+  }).formatToParts(probeUtc);
+
+  const offsetText = tzParts.find((p) => p.type === 'timeZoneName')?.value || 'GMT-5';
+  const match = offsetText.match(/GMT([+-]\d+)/);
+  const nyOffset = match ? parseInt(match[1], 10) : -5; // -4 = EDT (Musim Panas), -5 = EST (Musim Dingin)
+
+  if (code === 'BUNGA') {
+    return nyOffset === -4 ? '01:00' : '02:00';
+  }
+  return nyOffset === -4 ? '19:30' : '20:30';
+}
+
 function parseFfNumber(raw, code) {
   if (raw === null || raw === undefined) return null;
   const str = String(raw).trim();
@@ -45,12 +63,16 @@ function parseFfNumber(raw, code) {
   return num;
 }
 
-function normalizeFfRow(isoDateStr, spec, prevRaw, fcstRaw, actRaw, sourceLabel) {
+function normalizeFfRow(isoDateStr, spec, prevRaw, fcstRaw, actRaw, sourceLabel, fixArchiveClock = false) {
   const dt = new Date(isoDateStr);
   if (Number.isNaN(dt.getTime())) return null;
 
   const wib = toWibParts(dt.toISOString());
   if (!wib) return null;
+
+  const exactTimeWIB = fixArchiveClock
+    ? getExactUsReleaseTimeWIB(wib.dateISO, spec.code)
+    : wib.timeWIB;
 
   const prevNum = parseFfNumber(prevRaw, spec.code);
   const fcstNum = parseFfNumber(fcstRaw, spec.code);
@@ -61,9 +83,9 @@ function normalizeFfRow(isoDateStr, spec, prevRaw, fcstRaw, actRaw, sourceLabel)
   const actStr = actNum !== null ? formatCalValue(actNum, spec.unit, '', spec.code) : '';
 
   return {
-    id: `FF_${spec.code}_${wib.dateISO}_${wib.timeWIB}`,
+    id: `FF_${spec.code}_${wib.dateISO}_${exactTimeWIB}`,
     dateISO: wib.dateISO,
-    timeWIB: wib.timeWIB,
+    timeWIB: exactTimeWIB,
     year: wib.year,
     monthIndex: wib.monthIndex,
     monthName: wib.monthName,
@@ -110,7 +132,8 @@ async function fetchHfIndicatorAllYears(spec, startYear, endYear) {
         r.Previous,
         r.Forecast,
         r.Actual,
-        'Forex Factory Verified Archive'
+        'Forex Factory Verified Archive',
+        true
       );
       if (!ev) continue;
       if (ev.year < startYear || ev.year > endYear) continue;
@@ -146,7 +169,8 @@ async function fetchForexFactoryWeekly(startYear, endYear) {
         r.previous,
         r.forecast,
         r.actual,
-        'Forex Factory Official Feed'
+        'Forex Factory Official Feed',
+        false
       );
       if (!ev) continue;
       if (ev.year < startYear || ev.year > endYear) continue;
