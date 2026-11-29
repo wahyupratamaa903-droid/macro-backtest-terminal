@@ -1,5 +1,6 @@
 import { fetchFxStreetYear } from './_lib/fxstreet.js';
 import { fetchTradingViewYear } from './_lib/tradingview.js';
+import { reconcileMacroEvents } from './_lib/reconciler.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -13,7 +14,6 @@ export default async function handler(req, res) {
     const years = [];
     for (let y = startYear; y <= endYear; y++) years.push(y);
 
-    // Tarik FXStreet (utama) & TradingView (cadangan) secara paralel
     const [fxsSettled, tvSettled] = await Promise.allSettled([
       Promise.all(years.map(y => fetchFxStreetYear(y))),
       Promise.all(years.map(y => fetchTradingViewYear(y)))
@@ -22,8 +22,7 @@ export default async function handler(req, res) {
     const fxsEvents = fxsSettled.status === 'fulfilled' ? fxsSettled.value.flat() : [];
     const tvEvents = tvSettled.status === 'fulfilled' ? tvSettled.value.flat() : [];
 
-    // FXStreet diletakkan di depan agar NFP akurat & Ramalan Suku Bunga terisi penuh
-    const combined = [...fxsEvents, ...tvEvents];
+    const combined = await reconcileMacroEvents(fxsEvents, tvEvents, endYear);
     if (combined.length === 0) {
       throw new Error('Tidak ada data yang berhasil ditarik dari FXStreet maupun TradingView');
     }
@@ -34,7 +33,6 @@ export default async function handler(req, res) {
       return ev.code === indicator;
     });
 
-    // Deduplikasi per (Tahun + Bulan + Kode Berita)
     const seen = new Set();
     filtered = filtered.filter(ev => {
       const key = `${ev.year}-${String(ev.monthIndex).padStart(2, '0')}_${ev.code}`;
@@ -43,7 +41,6 @@ export default async function handler(req, res) {
       return true;
     });
 
-    // Urutkan rapi dari Januari sampai Desember
     filtered.sort((a, b) => {
       if (a.year !== b.year) return a.year - b.year;
       if (a.monthIndex !== b.monthIndex) return a.monthIndex - b.monthIndex;
@@ -52,7 +49,7 @@ export default async function handler(req, res) {
     });
 
     const usedSource = fxsEvents.length > 0
-      ? 'FXStreet Institutional Calendar (+ TradingView Backup)'
+      ? 'FXStreet Institutional Calendar (+ Revision & ForexFactory Sync)'
       : 'TradingView Economic Calendar API';
 
     return res.status(200).json({

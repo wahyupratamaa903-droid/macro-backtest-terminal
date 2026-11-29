@@ -1,5 +1,6 @@
 import { fetchFxStreetYear } from './_lib/fxstreet.js';
 import { fetchTradingViewYear } from './_lib/tradingview.js';
+import { reconcileMacroEvents } from './_lib/reconciler.js';
 import { applyMonthlyStrategyRules } from './_lib/strategy-engine.js';
 import { fetchXauCandles } from './_lib/xau-ohlc.js';
 
@@ -221,7 +222,7 @@ export default async function handler(req, res) {
     const fxsEvents = fxsSettled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
     const tvEvents = tvSettled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
 
-    const combined = [...fxsEvents, ...tvEvents];
+    const combined = await reconcileMacroEvents(fxsEvents, tvEvents, endYear);
     const coreSet = new Set(['NFP', 'CPI', 'BUNGA']);
     const seen = new Set();
 
