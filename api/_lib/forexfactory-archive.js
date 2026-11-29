@@ -1,13 +1,5 @@
-import { createRequire } from 'module';
+import VERIFIED_SNAPSHOT from '../_data/ff-verified-2007-2025.js';
 import { toWibParts, formatCalValue } from './classifier.js';
-
-const require = createRequire(import.meta.url);
-let VERIFIED_SNAPSHOT = [];
-try {
-  VERIFIED_SNAPSHOT = require('../_data/ff-verified-2007-2025.json');
-} catch (_) {
-  VERIFIED_SNAPSHOT = [];
-}
 
 const HF_FILTER_BASE =
   'https://datasets-server.huggingface.co/filter?dataset=Ehsanrs2%2FForex_Factory_Calendar&config=default&split=train';
