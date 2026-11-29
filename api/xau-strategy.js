@@ -1,6 +1,6 @@
+import { fetchForexFactoryEvents } from './_lib/forexfactory-archive.js';
 import { fetchFxStreetYear } from './_lib/fxstreet.js';
 import { fetchTradingViewYear } from './_lib/tradingview.js';
-import { reconcileMacroEvents } from './_lib/reconciler.js';
 import { applyMonthlyStrategyRules } from './_lib/strategy-engine.js';
 import { fetchXauCandles } from './_lib/xau-ohlc.js';
 
@@ -213,7 +213,8 @@ export default async function handler(req, res) {
     const fetchStart = Math.max(2015, startYear - 1);
     for (let y = fetchStart; y <= endYear; y++) years.push(y);
 
-    const [fxsSettled, tvSettled, candles] = await Promise.all([
+    const [ffSettled, fxsSettled, tvSettled, candles] = await Promise.all([
+      fetchForexFactoryEvents(fetchStart, endYear),
       Promise.allSettled(years.map(y => fetchFxStreetYear(y))),
       Promise.allSettled(years.map(y => fetchTradingViewYear(y))),
       fetchXauCandles(startYear, endYear)
@@ -222,7 +223,8 @@ export default async function handler(req, res) {
     const fxsEvents = fxsSettled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
     const tvEvents = tvSettled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
 
-    const combined = await reconcileMacroEvents(fxsEvents, tvEvents, endYear);
+    const ffEvents = Array.isArray(ffSettled) ? ffSettled : [];
+    const combined = [...ffEvents, ...fxsEvents, ...tvEvents];
     const coreSet = new Set(['NFP', 'CPI', 'BUNGA']);
     const seen = new Set();
 

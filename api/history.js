@@ -1,6 +1,6 @@
+import { fetchForexFactoryEvents } from './_lib/forexfactory-archive.js';
 import { fetchFxStreetYear } from './_lib/fxstreet.js';
 import { fetchTradingViewYear } from './_lib/tradingview.js';
-import { reconcileMacroEvents } from './_lib/reconciler.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -14,17 +14,28 @@ export default async function handler(req, res) {
     const years = [];
     for (let y = startYear; y <= endYear; y++) years.push(y);
 
-    const [fxsSettled, tvSettled] = await Promise.allSettled([
-      Promise.all(years.map(y => fetchFxStreetYear(y))),
-      Promise.all(years.map(y => fetchTradingViewYear(y)))
+    // Tarik 3 sumber secara paralel:
+    // 1. Forex Factory Archive & Weekly Feed (Akurasi 100% angka & revisi hari-H)
+    // 2. FXStreet Institutional Calendar (Melengkapi Mei 2025 - 2026+ & FOMC Forecast)
+    // 3. TradingView Economic Calendar (Cadangan)
+    const [ffSettled, fxsSettled, tvSettled] = await Promise.allSettled([
+      fetchForexFactoryEvents(startYear, endYear),
+      Promise.allSettled(years.map(y => fetchFxStreetYear(y))),
+      Promise.allSettled(years.map(y => fetchTradingViewYear(y)))
     ]);
 
-    const fxsEvents = fxsSettled.status === 'fulfilled' ? fxsSettled.value.flat() : [];
-    const tvEvents = tvSettled.status === 'fulfilled' ? tvSettled.value.flat() : [];
+    const ffEvents = ffSettled.status === 'fulfilled' ? ffSettled.value : [];
+    const fxsEvents = fxsSettled.status === 'fulfilled'
+      ? fxsSettled.value.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
+      : [];
+    const tvEvents = tvSettled.status === 'fulfilled'
+      ? tvSettled.value.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
+      : [];
 
-    const combined = await reconcileMacroEvents(fxsEvents, tvEvents, endYear);
+    // Urutan prioritas: Forex Factory -> FXStreet -> TradingView
+    const combined = [...ffEvents, ...fxsEvents, ...tvEvents];
     if (combined.length === 0) {
-      throw new Error('Tidak ada data yang berhasil ditarik dari FXStreet maupun TradingView');
+      throw new Error('Tidak ada data yang berhasil ditarik dari seluruh sumber kalender');
     }
 
     const coreSet = new Set(['NFP', 'CPI', 'BUNGA']);
@@ -33,6 +44,7 @@ export default async function handler(req, res) {
       return ev.code === indicator;
     });
 
+    // Deduplikasi per (Tahun + Bulan + Kode Berita) -> Forex Factory selalu menang jika tersedia
     const seen = new Set();
     filtered = filtered.filter(ev => {
       const key = `${ev.year}-${String(ev.monthIndex).padStart(2, '0')}_${ev.code}`;
@@ -48,9 +60,11 @@ export default async function handler(req, res) {
       return (a.timeWIB || '').localeCompare(b.timeWIB || '');
     });
 
-    const usedSource = fxsEvents.length > 0
-      ? 'FXStreet Institutional Calendar (+ Revision & ForexFactory Sync)'
-      : 'TradingView Economic Calendar API';
+    const usedSource = ffEvents.length > 0
+      ? 'Forex Factory Verified Archive + FXStreet Institutional Calendar'
+      : fxsEvents.length > 0
+        ? 'FXStreet Institutional Calendar (+ TradingView Backup)'
+        : 'TradingView Economic Calendar API';
 
     return res.status(200).json({
       ok: true,

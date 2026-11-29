@@ -44,7 +44,7 @@ export async function fetchFxStreetYear(year) {
       importance: r.volatility === 'HIGH' ? 1 : 0,
       code: matched.code,
       event: matched.display,
-      previous: (item.revised !== null && item.revised !== undefined && item.revised !== "" ? item.revised : prevStr),
+      previous: prevStr,
       previousNum: r.previous != null ? Number(r.previous) : null,
       forecast: fcstStr,
       forecastNum: r.consensus != null ? Number(r.consensus) : null,
