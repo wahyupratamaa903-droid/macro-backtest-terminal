@@ -28,7 +28,7 @@ export async function fetchFxStreetYear(year) {
     if (!matched) continue;
 
     const unit = r.unit || '';
-    const prevStr = formatCalValue(r.previous, unit, '', matched.code);
+    const prevStr = formatCalValue((r.revised !== null && r.revised !== undefined && r.revised !== "" ? r.revised : r.previous), unit, '', matched.code);
     const fcstStr = r.consensus !== null && r.consensus !== undefined ? formatCalValue(r.consensus, unit, '', matched.code) : null;
     const actStr = formatCalValue(r.actual, unit, '', matched.code);
 
@@ -45,7 +45,7 @@ export async function fetchFxStreetYear(year) {
       code: matched.code,
       event: matched.display,
       previous: prevStr,
-      previousNum: r.previous != null ? Number(r.previous) : null,
+      previousNum: (r.revised !== null && r.revised !== undefined && r.revised !== "" ? r.revised : r.previous) != null ? Number((r.revised !== null && r.revised !== undefined && r.revised !== "" ? r.revised : r.previous)) : null,
       forecast: fcstStr,
       forecastNum: r.consensus != null ? Number(r.consensus) : null,
       actual: actStr,
