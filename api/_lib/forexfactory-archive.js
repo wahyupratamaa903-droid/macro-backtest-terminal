@@ -1,4 +1,13 @@
+import { createRequire } from 'module';
 import { toWibParts, formatCalValue } from './classifier.js';
+
+const require = createRequire(import.meta.url);
+let VERIFIED_SNAPSHOT = [];
+try {
+  VERIFIED_SNAPSHOT = require('../_data/ff-verified-2007-2025.json');
+} catch (_) {
+  VERIFIED_SNAPSHOT = [];
+}
 
 const HF_FILTER_BASE =
   'https://datasets-server.huggingface.co/filter?dataset=Ehsanrs2%2FForex_Factory_Calendar&config=default&split=train';
@@ -37,7 +46,7 @@ function getExactUsReleaseTimeWIB(wibDateISO, code) {
 
   const offsetText = tzParts.find((p) => p.type === 'timeZoneName')?.value || 'GMT-5';
   const match = offsetText.match(/GMT([+-]\d+)/);
-  const nyOffset = match ? parseInt(match[1], 10) : -5; // -4 = EDT (Musim Panas), -5 = EST (Musim Dingin)
+  const nyOffset = match ? parseInt(match[1], 10) : -5;
 
   if (code === 'BUNGA') {
     return nyOffset === -4 ? '01:00' : '02:00';
@@ -183,14 +192,28 @@ async function fetchForexFactoryWeekly(startYear, endYear) {
 }
 
 export async function fetchForexFactoryEvents(startYear, endYear) {
-  const tasks = [fetchForexFactoryWeekly(startYear, endYear)];
+  const results = [];
 
+  // 1. Feed mingguan resmi Forex Factory untuk data terkini
+  if (endYear >= 2025) {
+    const weekly = await fetchForexFactoryWeekly(startYear, endYear);
+    results.push(...weekly);
+  }
+
+  // 2. Gunakan Snapshot Permanen Offline untuk 2007-2025 agar 100% kebal gangguan eksternal
   if (startYear <= 2025) {
-    for (const spec of INDICATORS) {
-      tasks.push(fetchHfIndicatorAllYears(spec, startYear, endYear));
+    if (Array.isArray(VERIFIED_SNAPSHOT) && VERIFIED_SNAPSHOT.length > 0) {
+      const localRows = VERIFIED_SNAPSHOT.filter(
+        (ev) => ev.year >= startYear && ev.year <= endYear
+      );
+      results.push(...localRows);
+    } else {
+      const fallback = await Promise.all(
+        INDICATORS.map((spec) => fetchHfIndicatorAllYears(spec, startYear, endYear))
+      );
+      results.push(...fallback.flat());
     }
   }
 
-  const settled = await Promise.all(tasks);
-  return settled.flat();
+  return results;
 }
