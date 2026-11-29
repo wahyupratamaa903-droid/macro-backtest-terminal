@@ -390,7 +390,7 @@ async function runStrategyBacktest() {
 
   btn.disabled = true;
   btn.textContent = 'Memuat Chart H4...';
-  statusEl.textContent = 'Menarik kalender FXStreet + TradingView & candle Spot XAU/USD H4 murni...';
+  statusEl.textContent = 'Menarik Forex Factory Verified Archive + FXStreet & candle Spot XAU/USD H4 murni...';
 
   try {
     const params = new URLSearchParams({
