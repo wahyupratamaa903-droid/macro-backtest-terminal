@@ -36,6 +36,19 @@ const INDICATORS = [
   }
 ];
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchJsonWithRetry(url, retries = 4) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const resp = await fetch(url, { signal: AbortSignal.timeout(9000) });
+      if (resp.ok) return await resp.json();
+    } catch (_) {}
+    if (attempt < retries) await sleep(600 * attempt);
+  }
+  throw new Error(`Gagal mengunduh chunk setelah ${retries} percobaan: ${url}`);
+}
+
 function getExactUsReleaseTimeWIB(wibDateISO, code) {
   const [y, m, d] = wibDateISO.split('-').map(Number);
   const probeUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
@@ -119,20 +132,13 @@ async function fetchHfIndicatorAllYears(spec, startYear, endYear) {
     `"Currency"='USD' AND "Event"='${spec.rawEvent}'`
   );
 
-  const settled = await Promise.allSettled(
-    spec.offsets.map(async (offset) => {
-      const url = `${HF_FILTER_BASE}&where=${whereClause}&offset=${offset}&length=100`;
-      const resp = await fetch(url, { signal: AbortSignal.timeout(7000) });
-      if (!resp.ok) return [];
-      const json = await resp.json();
-      return Array.isArray(json?.rows) ? json.rows : [];
-    })
-  );
-
   const results = [];
-  for (const res of settled) {
-    if (res.status !== 'fulfilled') continue;
-    for (const item of res.value) {
+  for (const offset of spec.offsets) {
+    const url = `${HF_FILTER_BASE}&where=${whereClause}&offset=${offset}&length=100`;
+    const json = await fetchJsonWithRetry(url);
+    const rows = Array.isArray(json?.rows) ? json.rows : [];
+
+    for (const item of rows) {
       const r = item?.row;
       if (!r || r.Currency !== 'USD') continue;
       const ev = normalizeFfRow(
@@ -148,6 +154,7 @@ async function fetchHfIndicatorAllYears(spec, startYear, endYear) {
       if (ev.year < startYear || ev.year > endYear) continue;
       results.push(ev);
     }
+    await sleep(250);
   }
   return results;
 }
@@ -194,13 +201,11 @@ async function fetchForexFactoryWeekly(startYear, endYear) {
 export async function fetchForexFactoryEvents(startYear, endYear) {
   const results = [];
 
-  // 1. Feed mingguan resmi Forex Factory untuk data terkini
   if (endYear >= 2025) {
     const weekly = await fetchForexFactoryWeekly(startYear, endYear);
     results.push(...weekly);
   }
 
-  // 2. Gunakan Snapshot Permanen Offline untuk 2007-2025 agar 100% kebal gangguan eksternal
   if (startYear <= 2025) {
     if (Array.isArray(VERIFIED_SNAPSHOT) && VERIFIED_SNAPSHOT.length > 0) {
       const localRows = VERIFIED_SNAPSHOT.filter(
@@ -208,10 +213,10 @@ export async function fetchForexFactoryEvents(startYear, endYear) {
       );
       results.push(...localRows);
     } else {
-      const fallback = await Promise.all(
-        INDICATORS.map((spec) => fetchHfIndicatorAllYears(spec, startYear, endYear))
-      );
-      results.push(...fallback.flat());
+      for (const spec of INDICATORS) {
+        const rows = await fetchHfIndicatorAllYears(spec, startYear, endYear);
+        results.push(...rows);
+      }
     }
   }
 
