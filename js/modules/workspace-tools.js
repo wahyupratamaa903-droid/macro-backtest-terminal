@@ -4,8 +4,8 @@
 
   let latestStrategyData = null;
   let activeFsTarget = null;
+  let prevTargetStyle = '';
 
-  // Tangkap respons API strategi secara otomatis tanpa mengubah logika inti
   const origFetch = window.fetch;
   window.fetch = async function (...args) {
     const resp = await origFetch.apply(this, args);
@@ -80,53 +80,45 @@
       }
       .mbt-fs-active {
         position: fixed !important;
-        inset: 0 !important;
+        top: 52px !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
         z-index: 9998 !important;
-        width: 100vw !important;
-        height: 100vh !important;
-        max-width: none !important;
-        max-height: none !important;
         margin: 0 !important;
+        padding: 0 !important;
         border-radius: 0 !important;
         background: #060a12 !important;
-        padding: 52px 8px 8px 8px !important;
-        display: flex !important;
-        flex-direction: column !important;
         overflow: hidden !important;
       }
-      .mbt-fs-active > div,
-      .mbt-fs-active .chart-wrapper,
-      .mbt-fs-active .canvas-wrap {
+      .mbt-fs-active .tv-lightweight-charts {
         width: 100% !important;
         height: 100% !important;
-        max-width: none !important;
-        max-height: none !important;
-        flex: 1 1 auto !important;
       }
-      .mbt-fs-active canvas {
-        width: 100% !important;
-        height: 100% !important;
-        max-width: none !important;
-        max-height: none !important;
-        display: block !important;
+      .mbt-fs-header-bg {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 52px;
+        z-index: 9998;
+        background: #060a12;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
       }
       .mbt-fs-toolbar {
         position: fixed;
         top: 8px;
         right: 10px;
         left: 10px;
+        height: 36px;
         z-index: 9999;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        pointer-events: none;
-      }
-      .mbt-fs-toolbar > * {
-        pointer-events: auto;
       }
       .mbt-fs-badge {
-        background: rgba(15, 23, 42, 0.9);
+        background: rgba(15, 23, 42, 0.95);
         border: 1px solid rgba(245, 158, 11, 0.35);
         color: #f59e0b;
         font-size: 11px;
@@ -244,14 +236,35 @@
     return canvases.sort((a, b) => (b.width * b.height) - (a.width * a.height))[0];
   }
 
-  function triggerCanvasRedraw() {
+  function getPureChartContainer() {
+    const tvWrapper = document.querySelector('.tv-lightweight-charts');
+    if (tvWrapper && tvWrapper.parentElement) {
+      return tvWrapper.parentElement;
+    }
+    const canvas = getActiveCanvas();
+    if (!canvas) return null;
+    return canvas.closest('[id*="chart" i]') || canvas.parentElement;
+  }
+
+  function syncFsDimensions() {
+    if (!activeFsTarget) return;
+    const h = Math.max(240, window.innerHeight - 52);
+    const w = window.innerWidth;
+    activeFsTarget.style.setProperty('width', `${w}px`, 'important');
+    activeFsTarget.style.setProperty('height', `${h}px`, 'important');
+    activeFsTarget.style.setProperty('max-width', 'none', 'important');
+    activeFsTarget.style.setProperty('max-height', 'none', 'important');
     window.dispatchEvent(new Event('resize'));
+  }
+
+  function triggerCanvasRedraw() {
+    syncFsDimensions();
     requestAnimationFrame(() => {
-      window.dispatchEvent(new Event('resize'));
+      syncFsDimensions();
     });
     setTimeout(() => {
-      window.dispatchEvent(new Event('resize'));
-    }, 120);
+      syncFsDimensions();
+    }, 150);
   }
 
   function extractCurrentMetrics() {
@@ -326,13 +339,22 @@
   function exitFullScreenMode() {
     if (activeFsTarget) {
       activeFsTarget.classList.remove('mbt-fs-active');
+      if (prevTargetStyle) {
+        activeFsTarget.setAttribute('style', prevTargetStyle);
+      } else {
+        activeFsTarget.removeAttribute('style');
+      }
       activeFsTarget = null;
+      prevTargetStyle = '';
     }
+    document.getElementById('mbtFsHeaderBg')?.remove();
     document.getElementById('mbtFsToolbar')?.remove();
+    document.body.style.overflow = '';
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
-    triggerCanvasRedraw();
+    window.dispatchEvent(new Event('resize'));
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
   }
 
   function toggleFullScreen() {
@@ -341,18 +363,25 @@
       return;
     }
 
-    const canvas = getActiveCanvas();
-    const target = canvas
-      ? (canvas.closest('.chart-container, .chart-box, .card, section') || canvas.parentElement)
-      : document.documentElement;
-    if (!target) return;
+    const target = getPureChartContainer();
+    if (!target) {
+      showToast('Grafik belum siap ditampilkan layar penuh.', true);
+      return;
+    }
 
+    prevTargetStyle = target.getAttribute('style') || '';
     activeFsTarget = target;
     target.classList.add('mbt-fs-active');
+    document.body.style.overflow = 'hidden';
 
     if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen().catch(() => {});
     }
+
+    const headerBg = document.createElement('div');
+    headerBg.className = 'mbt-fs-header-bg';
+    headerBg.id = 'mbtFsHeaderBg';
+    document.body.appendChild(headerBg);
 
     const toolbar = document.createElement('div');
     toolbar.className = 'mbt-fs-toolbar';
@@ -371,6 +400,14 @@
 
     triggerCanvasRedraw();
   }
+
+  window.addEventListener('resize', () => {
+    if (activeFsTarget) {
+      const h = Math.max(240, window.innerHeight - 52);
+      activeFsTarget.style.setProperty('width', `${window.innerWidth}px`, 'important');
+      activeFsTarget.style.setProperty('height', `${h}px`, 'important');
+    }
+  });
 
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && activeFsTarget) {
