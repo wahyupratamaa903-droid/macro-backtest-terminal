@@ -5,6 +5,7 @@
   let latestStrategyData = null;
   let activeFsTarget = null;
   let prevTargetStyle = '';
+  let isLandscapeLocked = false;
 
   const origFetch = window.fetch;
   window.fetch = async function (...args) {
@@ -115,7 +116,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
+        gap: 6px;
       }
       .mbt-fs-badge {
         background: rgba(15, 23, 42, 0.95);
@@ -125,9 +126,10 @@
         font-weight: 700;
         padding: 6px 10px;
         border-radius: 999px;
+        white-space: nowrap;
       }
       .mbt-fs-exit {
-        padding: 7px 13px;
+        padding: 7px 12px;
         border-radius: 999px;
         background: rgba(239, 68, 68, 0.94);
         color: #fff;
@@ -254,17 +256,17 @@
     activeFsTarget.style.setProperty('height', `${h}px`, 'important');
     activeFsTarget.style.setProperty('max-width', 'none', 'important');
     activeFsTarget.style.setProperty('max-height', 'none', 'important');
-    window.dispatchEvent(new Event('resize'));
+    if (window.__mbtActiveChart && typeof window.__mbtActiveChart.resize === 'function') {
+      window.__mbtActiveChart.resize(w, h);
+    }
   }
 
   function triggerCanvasRedraw() {
     syncFsDimensions();
-    requestAnimationFrame(() => {
-      syncFsDimensions();
-    });
-    setTimeout(() => {
-      syncFsDimensions();
-    }, 150);
+    window.dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => syncFsDimensions());
+    setTimeout(() => syncFsDimensions(), 90);
+    setTimeout(() => syncFsDimensions(), 260);
   }
 
   function extractCurrentMetrics() {
@@ -337,6 +339,7 @@
   }
 
   function exitFullScreenMode() {
+    const restoredTarget = activeFsTarget;
     if (activeFsTarget) {
       activeFsTarget.classList.remove('mbt-fs-active');
       if (prevTargetStyle) {
@@ -350,11 +353,44 @@
     document.getElementById('mbtFsHeaderBg')?.remove();
     document.getElementById('mbtFsToolbar')?.remove();
     document.body.style.overflow = '';
+    if (isLandscapeLocked && screen.orientation && screen.orientation.unlock) {
+      try { screen.orientation.unlock(); } catch (_) {}
+      isLandscapeLocked = false;
+    }
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
-    window.dispatchEvent(new Event('resize'));
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+    setTimeout(() => {
+      if (restoredTarget && window.__mbtActiveChart && typeof window.__mbtActiveChart.resize === 'function') {
+        const w = restoredTarget.clientWidth || window.innerWidth;
+        const h = window.__mbtDefaultChartHeight || 400;
+        window.__mbtActiveChart.resize(w, h);
+      }
+      window.dispatchEvent(new Event('resize'));
+    }, 80);
+  }
+
+  function toggleOrientation() {
+    if (!screen.orientation || !screen.orientation.lock) {
+      showToast('Putar HP secara fisik untuk mengganti tampilan potret/lanskap.');
+      return;
+    }
+    if (!isLandscapeLocked) {
+      screen.orientation.lock('landscape').then(() => {
+        isLandscapeLocked = true;
+        triggerCanvasRedraw();
+      }).catch(() => {
+        showToast('Putar HP secara fisik ke samping untuk mode lanskap.');
+      });
+    } else {
+      screen.orientation.lock('portrait').then(() => {
+        isLandscapeLocked = false;
+        triggerCanvasRedraw();
+      }).catch(() => {
+        try { screen.orientation.unlock(); } catch (_) {}
+        isLandscapeLocked = false;
+      });
+    }
   }
 
   function toggleFullScreen() {
@@ -387,14 +423,16 @@
     toolbar.className = 'mbt-fs-toolbar';
     toolbar.id = 'mbtFsToolbar';
     toolbar.innerHTML = `
-      <span class="mbt-fs-badge">XAUUSD H4 • FULL SCREEN</span>
+      <span class="mbt-fs-badge">XAUUSD H4</span>
       <div style="display:flex;gap:6px;align-items:center;">
-        <button type="button" class="mbt-btn" id="mbtFsSnapBtn">📸 Snapshot</button>
+        <button type="button" class="mbt-btn" id="mbtFsRotateBtn" style="padding:6px 10px;">🔄 Putar</button>
+        <button type="button" class="mbt-btn" id="mbtFsSnapBtn" style="padding:6px 10px;">📸</button>
         <button type="button" class="mbt-fs-exit" id="mbtFsExitBtn">✕ Keluar</button>
       </div>
     `;
     document.body.appendChild(toolbar);
 
+    document.getElementById('mbtFsRotateBtn').onclick = toggleOrientation;
     document.getElementById('mbtFsSnapBtn').onclick = takeChartSnapshot;
     document.getElementById('mbtFsExitBtn').onclick = exitFullScreenMode;
 
@@ -403,9 +441,7 @@
 
   window.addEventListener('resize', () => {
     if (activeFsTarget) {
-      const h = Math.max(240, window.innerHeight - 52);
-      activeFsTarget.style.setProperty('width', `${window.innerWidth}px`, 'important');
-      activeFsTarget.style.setProperty('height', `${h}px`, 'important');
+      syncFsDimensions();
     }
   });
 

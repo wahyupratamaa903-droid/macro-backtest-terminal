@@ -5,6 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>XAUUSD Pure Macro & H4 Pullback Dashboard</title>
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+  if (window.LightweightCharts && !window.__mbtLwcHooked) {
+    window.__mbtLwcHooked = true;
+    const _origCreate = window.LightweightCharts.createChart.bind(window.LightweightCharts);
+    window.LightweightCharts.createChart = function (container, options) {
+      const chart = _origCreate(container, options);
+      window.__mbtActiveChart = chart;
+      window.__mbtDefaultChartHeight = (options && options.height) || container.clientHeight || 400;
+      return chart;
+    };
+  }
+</script>
   <style>
     :root {
       --bg: #0b0f17;
