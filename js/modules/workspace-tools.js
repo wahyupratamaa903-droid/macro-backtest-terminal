@@ -3,6 +3,7 @@
   window.__MBT_WORKSPACE_LOADED__ = true;
 
   let latestStrategyData = null;
+  let activeFsTarget = null;
 
   // Tangkap respons API strategi secara otomatis tanpa mengubah logika inti
   const origFetch = window.fetch;
@@ -84,20 +85,59 @@
         width: 100vw !important;
         height: 100vh !important;
         max-width: none !important;
+        max-height: none !important;
         margin: 0 !important;
         border-radius: 0 !important;
         background: #060a12 !important;
-        padding: 12px !important;
-        overflow-y: auto !important;
+        padding: 52px 8px 8px 8px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
+      }
+      .mbt-fs-active > div,
+      .mbt-fs-active .chart-wrapper,
+      .mbt-fs-active .canvas-wrap {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: none !important;
+        max-height: none !important;
+        flex: 1 1 auto !important;
+      }
+      .mbt-fs-active canvas {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: none !important;
+        max-height: none !important;
+        display: block !important;
+      }
+      .mbt-fs-toolbar {
+        position: fixed;
+        top: 8px;
+        right: 10px;
+        left: 10px;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        pointer-events: none;
+      }
+      .mbt-fs-toolbar > * {
+        pointer-events: auto;
+      }
+      .mbt-fs-badge {
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        color: #f59e0b;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 6px 10px;
+        border-radius: 999px;
       }
       .mbt-fs-exit {
-        position: fixed;
-        top: 12px;
-        right: 12px;
-        z-index: 9999;
-        padding: 8px 14px;
+        padding: 7px 13px;
         border-radius: 999px;
-        background: rgba(239, 68, 68, 0.92);
+        background: rgba(239, 68, 68, 0.94);
         color: #fff;
         font-size: 12px;
         font-weight: 700;
@@ -204,6 +244,16 @@
     return canvases.sort((a, b) => (b.width * b.height) - (a.width * a.height))[0];
   }
 
+  function triggerCanvasRedraw() {
+    window.dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    setTimeout(() => {
+      window.dispatchEvent(new Event('resize'));
+    }, 120);
+  }
+
   function extractCurrentMetrics() {
     const s = latestStrategyData?.summary || latestStrategyData?.stats || latestStrategyData || {};
     const sy = document.querySelector('#startYear, select[name="startYear"]')?.value || '';
@@ -242,7 +292,6 @@
     ctx.fillStyle = '#060a12';
     ctx.fillRect(0, 0, out.width, out.height);
 
-    // Header bar
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, out.width, headerH);
     ctx.fillStyle = '#f59e0b';
@@ -257,10 +306,8 @@
       43
     );
 
-    // Chart body
     ctx.drawImage(src, 0, headerH);
 
-    // Footer watermark
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, headerH + src.height, out.width, footerH);
     ctx.fillStyle = '#64748b';
@@ -276,33 +323,62 @@
     showToast('Snapshot grafik PNG berhasil diunduh!');
   }
 
+  function exitFullScreenMode() {
+    if (activeFsTarget) {
+      activeFsTarget.classList.remove('mbt-fs-active');
+      activeFsTarget = null;
+    }
+    document.getElementById('mbtFsToolbar')?.remove();
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    triggerCanvasRedraw();
+  }
+
   function toggleFullScreen() {
+    if (activeFsTarget) {
+      exitFullScreenMode();
+      return;
+    }
+
     const canvas = getActiveCanvas();
-    const target = canvas ? (canvas.closest('.chart-container, .card, section') || canvas.parentElement) : document.documentElement;
+    const target = canvas
+      ? (canvas.closest('.chart-container, .chart-box, .card, section') || canvas.parentElement)
+      : document.documentElement;
     if (!target) return;
 
-    const isCurrentlyFs = target.classList.contains('mbt-fs-active');
-    if (!isCurrentlyFs) {
-      target.classList.add('mbt-fs-active');
-      if (target.requestFullscreen) {
-        target.requestFullscreen().catch(() => {});
-      }
-      const exitBtn = document.createElement('button');
-      exitBtn.className = 'mbt-fs-exit';
-      exitBtn.id = 'mbtFsExitBtn';
-      exitBtn.textContent = '✕ Keluar Layar Penuh';
-      exitBtn.onclick = () => toggleFullScreen();
-      document.body.appendChild(exitBtn);
-      window.dispatchEvent(new Event('resize'));
-    } else {
-      target.classList.remove('mbt-fs-active');
-      document.getElementById('mbtFsExitBtn')?.remove();
-      if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      }
-      window.dispatchEvent(new Event('resize'));
+    activeFsTarget = target;
+    target.classList.add('mbt-fs-active');
+
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
     }
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'mbt-fs-toolbar';
+    toolbar.id = 'mbtFsToolbar';
+    toolbar.innerHTML = `
+      <span class="mbt-fs-badge">XAUUSD H4 • FULL SCREEN</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="mbt-btn" id="mbtFsSnapBtn">📸 Snapshot</button>
+        <button type="button" class="mbt-fs-exit" id="mbtFsExitBtn">✕ Keluar</button>
+      </div>
+    `;
+    document.body.appendChild(toolbar);
+
+    document.getElementById('mbtFsSnapBtn').onclick = takeChartSnapshot;
+    document.getElementById('mbtFsExitBtn').onclick = exitFullScreenMode;
+
+    triggerCanvasRedraw();
   }
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && activeFsTarget) {
+      exitFullScreenMode();
+    } else if (activeFsTarget) {
+      triggerCanvasRedraw();
+    }
+  });
 
   async function openJournalModal() {
     const metrics = extractCurrentMetrics();
@@ -485,7 +561,9 @@
     `;
 
     const canvas = getActiveCanvas();
-    const anchor = canvas ? (canvas.closest('.chart-container, .card, section') || canvas.parentElement) : (document.querySelector('main, .container') || document.body);
+    const anchor = canvas
+      ? (canvas.closest('.chart-container, .chart-box, .card, section') || canvas.parentElement)
+      : (document.querySelector('main, .container') || document.body);
     if (anchor && anchor.parentNode) {
       anchor.parentNode.insertBefore(bar, anchor);
     } else {
