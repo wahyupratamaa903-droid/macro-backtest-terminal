@@ -5,7 +5,7 @@
   let latestStrategyData = null;
   let activeFsTarget = null;
   let prevTargetStyle = '';
-  let isLandscapeLocked = false;
+  let defaultChartHeight = 420;
 
   const origFetch = window.fetch;
   window.fetch = async function (...args) {
@@ -23,6 +23,16 @@
     } catch (_) {}
     return resp;
   };
+
+  function hookChartInstance(chart) {
+    if (!chart || chart.__mbtResizeHooked) return;
+    chart.__mbtResizeHooked = true;
+    const origResize = chart.resize.bind(chart);
+    chart.resize = function (w, h, forceRepaint) {
+      const finalH = window.__mbtFsHeight || h;
+      return origResize(w, finalH, forceRepaint);
+    };
+  }
 
   function injectStyles() {
     const style = document.createElement('style');
@@ -116,7 +126,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 6px;
+        gap: 8px;
       }
       .mbt-fs-badge {
         background: rgba(15, 23, 42, 0.95);
@@ -129,7 +139,7 @@
         white-space: nowrap;
       }
       .mbt-fs-exit {
-        padding: 7px 12px;
+        padding: 7px 13px;
         border-radius: 999px;
         background: rgba(239, 68, 68, 0.94);
         color: #fff;
@@ -252,11 +262,14 @@
     if (!activeFsTarget) return;
     const h = Math.max(240, window.innerHeight - 52);
     const w = window.innerWidth;
+    window.__mbtFsHeight = h;
     activeFsTarget.style.setProperty('width', `${w}px`, 'important');
     activeFsTarget.style.setProperty('height', `${h}px`, 'important');
     activeFsTarget.style.setProperty('max-width', 'none', 'important');
     activeFsTarget.style.setProperty('max-height', 'none', 'important');
-    if (window.__mbtActiveChart && typeof window.__mbtActiveChart.resize === 'function') {
+
+    if (window.__mbtActiveChart) {
+      hookChartInstance(window.__mbtActiveChart);
       window.__mbtActiveChart.resize(w, h);
     }
   }
@@ -265,8 +278,8 @@
     syncFsDimensions();
     window.dispatchEvent(new Event('resize'));
     requestAnimationFrame(() => syncFsDimensions());
-    setTimeout(() => syncFsDimensions(), 90);
-    setTimeout(() => syncFsDimensions(), 260);
+    setTimeout(() => syncFsDimensions(), 100);
+    setTimeout(() => syncFsDimensions(), 280);
   }
 
   function extractCurrentMetrics() {
@@ -339,6 +352,7 @@
   }
 
   function exitFullScreenMode() {
+    window.__mbtFsHeight = null;
     const restoredTarget = activeFsTarget;
     if (activeFsTarget) {
       activeFsTarget.classList.remove('mbt-fs-active');
@@ -353,44 +367,16 @@
     document.getElementById('mbtFsHeaderBg')?.remove();
     document.getElementById('mbtFsToolbar')?.remove();
     document.body.style.overflow = '';
-    if (isLandscapeLocked && screen.orientation && screen.orientation.unlock) {
-      try { screen.orientation.unlock(); } catch (_) {}
-      isLandscapeLocked = false;
-    }
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
     setTimeout(() => {
-      if (restoredTarget && window.__mbtActiveChart && typeof window.__mbtActiveChart.resize === 'function') {
+      if (restoredTarget && window.__mbtActiveChart) {
         const w = restoredTarget.clientWidth || window.innerWidth;
-        const h = window.__mbtDefaultChartHeight || 400;
-        window.__mbtActiveChart.resize(w, h);
+        window.__mbtActiveChart.resize(w, defaultChartHeight);
       }
       window.dispatchEvent(new Event('resize'));
     }, 80);
-  }
-
-  function toggleOrientation() {
-    if (!screen.orientation || !screen.orientation.lock) {
-      showToast('Putar HP secara fisik untuk mengganti tampilan potret/lanskap.');
-      return;
-    }
-    if (!isLandscapeLocked) {
-      screen.orientation.lock('landscape').then(() => {
-        isLandscapeLocked = true;
-        triggerCanvasRedraw();
-      }).catch(() => {
-        showToast('Putar HP secara fisik ke samping untuk mode lanskap.');
-      });
-    } else {
-      screen.orientation.lock('portrait').then(() => {
-        isLandscapeLocked = false;
-        triggerCanvasRedraw();
-      }).catch(() => {
-        try { screen.orientation.unlock(); } catch (_) {}
-        isLandscapeLocked = false;
-      });
-    }
   }
 
   function toggleFullScreen() {
@@ -403,6 +389,10 @@
     if (!target) {
       showToast('Grafik belum siap ditampilkan layar penuh.', true);
       return;
+    }
+
+    if (target.clientHeight > 150) {
+      defaultChartHeight = target.clientHeight;
     }
 
     prevTargetStyle = target.getAttribute('style') || '';
@@ -424,15 +414,13 @@
     toolbar.id = 'mbtFsToolbar';
     toolbar.innerHTML = `
       <span class="mbt-fs-badge">XAUUSD H4</span>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <button type="button" class="mbt-btn" id="mbtFsRotateBtn" style="padding:6px 10px;">🔄 Putar</button>
-        <button type="button" class="mbt-btn" id="mbtFsSnapBtn" style="padding:6px 10px;">📸</button>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" class="mbt-btn" id="mbtFsSnapBtn">📸 Snapshot</button>
         <button type="button" class="mbt-fs-exit" id="mbtFsExitBtn">✕ Keluar</button>
       </div>
     `;
     document.body.appendChild(toolbar);
 
-    document.getElementById('mbtFsRotateBtn').onclick = toggleOrientation;
     document.getElementById('mbtFsSnapBtn').onclick = takeChartSnapshot;
     document.getElementById('mbtFsExitBtn').onclick = exitFullScreenMode;
 
