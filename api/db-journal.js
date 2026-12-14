@@ -8,6 +8,20 @@ export default async function handler(req, res) {
     await ensureTables(sql);
 
     if (req.method === 'GET') {
+      const shareId = Number(req.query?.id || 0);
+      if (shareId > 0) {
+        const found = await sql`
+          SELECT id, title, date_range, total_trades, win_rate, net_pips, notes, payload, created_at
+          FROM backtest_runs
+          WHERE id = ${shareId}
+          LIMIT 1
+        `;
+        if (!found.length) {
+          return res.status(404).json({ ok: false, error: 'Tautan hasil backtest tidak ditemukan' });
+        }
+        return res.status(200).json({ ok: true, item: found[0] });
+      }
+
       const rows = await sql`
         SELECT id, title, date_range, total_trades, win_rate, net_pips, notes, created_at
         FROM backtest_runs
