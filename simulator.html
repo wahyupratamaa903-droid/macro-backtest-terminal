@@ -399,6 +399,10 @@
       color: #fde68a;
     }
 
+    #replayChartWrap {
+      position: relative;
+      width: 100%;
+    }
     #replayChart {
       width: 100%;
       height: 365px;
@@ -409,6 +413,120 @@
     @media (min-width: 900px) {
       #replayChart { height: 460px; }
     }
+    .chart-flag-layer {
+      position: absolute;
+      left: 0;
+      right: 54px;
+      bottom: 28px;
+      height: 26px;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 15;
+    }
+    .tv-flag-pin {
+      position: absolute;
+      bottom: 2px;
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+      padding: 1px 5px 1px 2px;
+      cursor: pointer;
+      pointer-events: auto;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .tv-flag-pin:hover, .tv-flag-pin.active {
+      transform: translateX(-50%) scale(1.12);
+      border-color: var(--gold);
+      z-index: 20;
+    }
+    .tv-flag-circle {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      line-height: 1;
+      background: #1e293b;
+    }
+    .tv-flag-count {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 800;
+      color: #f8fafc;
+      padding: 0 2px;
+    }
+    /* Dark News Detail Card matching Reference Image */
+    .tv-news-card-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9995;
+      background: rgba(2, 6, 23, 0.65);
+      backdrop-filter: blur(2px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .tv-news-card-backdrop.open { display: flex; }
+    .tv-news-card {
+      width: 100%;
+      max-width: 340px;
+      max-height: 82vh;
+      overflow-y: auto;
+      background: #131722;
+      border: 1px solid #2a2e39;
+      border-radius: 12px;
+      padding: 14px 16px;
+      color: #d1d4dc;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+    }
+    .tv-ev-block + .tv-ev-block {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid #2a2e39;
+    }
+    .tv-ev-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #f8fafc;
+      line-height: 1.35;
+      margin-bottom: 5px;
+    }
+    .tv-ev-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: #787b86;
+    }
+    .tv-imp-badge {
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+    }
+    .tv-imp-HIGH { background: #ef4444; }
+    .tv-imp-MEDIUM { background: #f59e0b; color: #060a12; }
+    .tv-imp-LOW { background: #22c55e; color: #04130d; }
+    .tv-kv-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+      font-size: 12.5px;
+    }
+    .tv-kv-row span:first-child { color: #787b86; }
+    .tv-kv-row strong { color: #f8fafc; font-weight: 700; }
 
     .unified-dock {
       margin-top: 9px;
@@ -591,6 +709,11 @@
     </div>
   </div>
 
+    <!-- TradingView-Style Macro News Detail Card Modal -->
+  <div class="tv-news-card-backdrop" id="tvNewsCardModal">
+    <div class="tv-news-card" id="tvNewsCardBody"></div>
+  </div>
+
   <div class="wrap">
     <!-- Top Setup & Macro News Explorer -->
     <div class="card">
@@ -639,7 +762,10 @@
 
       <div class="news-alert mono" id="newsAlertBox"></div>
 
-      <div id="replayChart"></div>
+      <div id="replayChartWrap">
+        <div id="replayChart"></div>
+        <div class="chart-flag-layer" id="chartFlagLayer"></div>
+      </div>
 
       <div class="unified-dock">
         <div class="dock-row-playback">
@@ -803,6 +929,7 @@
     let allCandles = [];
     let allEvents = [];
     let currentIndex = 0;
+    let rangeStartCursor = 0;
     let playTimer = null;
 
     let isLiveMode = false;
@@ -1204,13 +1331,17 @@
       }
       const title = ev.title ?? ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name;
       if (!t || !title) return null;
+      const rawImp = String(ev.impact || 'HIGH').toUpperCase();
+      const impact = rawImp.includes('LOW') ? 'LOW' : rawImp.includes('MED') ? 'MEDIUM' : 'HIGH';
       return {
         time: t,
         category: ev.category || classifyMacroClient(title),
+        impact,
         title: String(title).trim(),
         actual: ev.actualStr ?? ev.actual ?? '-',
-        forecast: ev.forecastStr ?? ev.forecast ?? '-',
-        previous: ev.previousStr ?? ev.previous ?? '-'
+        forecast: ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '-',
+        previous: ev.previousStr ?? ev.previous ?? '-',
+        country: ev.country || 'Amerika Serikat'
       };
     }
 
@@ -1341,7 +1472,7 @@
       openPositions = [];
       stateHistoryStack = [];
       if (allCandles.length) {
-        currentIndex = Math.min(20, allCandles.length - 1);
+        currentIndex = rangeStartCursor;
       }
       renderReplayState(true);
       showToast('Posisi aktif direset (Jurnal tertutup tetap aman).');
@@ -1389,6 +1520,7 @@
       openPositions.forEach(clearPriceLines);
       openPositions = [];
       stateHistoryStack = [];
+      rangeStartCursor = targetCursor;
       if (jumpToStart) {
         currentIndex = targetCursor;
       }
@@ -1429,7 +1561,12 @@
       `).join('');
 
       pillsBox.querySelectorAll('[data-ev-idx]').forEach((btn) => {
-        btn.onclick = () => jumpToEventIndex(Number(btn.dataset.evIdx));
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.evIdx);
+          const ev = allEvents[idx];
+          jumpToEventIndex(idx);
+          if (ev) openTvNewsCard([ev], null);
+        };
       });
     }
 
@@ -1758,6 +1895,105 @@
       document.getElementById('playPauseBtn').textContent = '▶️ Play';
     }
 
+    function formatTvCardDate(unixSec) {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Jakarta',
+        month: 'short', day: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).format(new Date(unixSec * 1000));
+    }
+
+    function openTvNewsCard(eventsGroup, jumpTime = null) {
+      const modal = document.getElementById('tvNewsCardModal');
+      const body = document.getElementById('tvNewsCardBody');
+      if (!eventsGroup || !eventsGroup.length) return;
+
+      body.innerHTML = eventsGroup.map((ev) => `
+        <div class="tv-ev-block">
+          <div class="tv-ev-title">${ev.title}</div>
+          <div class="tv-ev-sub">
+            <span>${formatTvCardDate(ev.time)} WIB</span>
+            <span class="tv-imp-badge tv-imp-${ev.impact || 'HIGH'}">${ev.impact || 'HIGH'}</span>
+          </div>
+          <div class="tv-kv-row"><span>Actual</span><strong class="mono">${ev.actual}</strong></div>
+          <div class="tv-kv-row"><span>Consensus</span><strong class="mono">${ev.forecast}</strong></div>
+          <div class="tv-kv-row"><span>Previous</span><strong class="mono">${ev.previous}</strong></div>
+          <div class="tv-kv-row"><span>Country</span><strong>${ev.country || 'Amerika Serikat'} 🇺🇸</strong></div>
+        </div>
+      `).join('') + `
+        <div style="margin-top:14px;display:flex;gap:8px;">
+          ${jumpTime ? `<button type="button" class="btn btn-gold" style="flex:1;" id="tvCardJumpBtn">⚡ Lompat Pra-Rilis (-3 H4)</button>` : ''}
+          <button type="button" class="btn" style="flex:1;" id="tvCardCloseBtn">Tutup</button>
+        </div>
+      `;
+
+      modal.classList.add('open');
+      document.getElementById('tvCardCloseBtn').onclick = () => modal.classList.remove('open');
+      const jBtn = document.getElementById('tvCardJumpBtn');
+      if (jBtn && jumpTime) {
+        jBtn.onclick = () => {
+          modal.classList.remove('open');
+          const idx = allEvents.findIndex((e) => e.time === jumpTime);
+          if (idx >= 0) jumpToEventIndex(idx);
+        };
+      }
+    }
+
+    document.getElementById('tvNewsCardModal').onclick = (e) => {
+      if (e.target.id === 'tvNewsCardModal') e.target.classList.remove('open');
+    };
+
+    function renderBottomChartFlagPins() {
+      const layer = document.getElementById('chartFlagLayer');
+      if (!layer || !allCandles.length) return;
+      const visible = allCandles.slice(0, currentIndex + 1);
+      if (!visible.length) { layer.innerHTML = ''; return; }
+
+      const maxTime = visible[visible.length - 1].time;
+      const revealed = allEvents.filter((e) => e.time <= maxTime + 14400);
+      if (!revealed.length) { layer.innerHTML = ''; return; }
+
+      // Kelompokkan berita ke candle H4 terdekat agar pin bendera AS sejajar persis di bawah candle
+      const buckets = new Map();
+      for (const ev of revealed) {
+        let barIdx = visible.findIndex((c) => c.time >= ev.time);
+        if (barIdx < 0) barIdx = visible.length - 1;
+        const barTime = visible[barIdx].time;
+        if (!buckets.has(barTime)) buckets.set(barTime, []);
+        buckets.get(barTime).push(ev);
+      }
+
+      const layerW = layer.clientWidth || 320;
+      const groupedList = [];
+      let html = '';
+
+      for (const [barTime, evs] of buckets.entries()) {
+        const x = chart.timeScale().timeToCoordinate(barTime);
+        if (x == null || x < 8 || x > layerW - 8) continue;
+        const gIdx = groupedList.length;
+        groupedList.push(evs);
+        html += `
+          <button type="button" class="tv-flag-pin" data-flag-grp="${gIdx}" style="left:${x.toFixed(1)}px;" title="${evs[0].title}">
+            <span class="tv-flag-circle">🇺🇸</span>
+            <span class="tv-flag-count">${evs.length}</span>
+          </button>
+        `;
+      }
+
+      layer.innerHTML = html;
+      layer.querySelectorAll('[data-flag-grp]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const grp = groupedList[Number(btn.dataset.flagGrp)];
+          if (grp) openTvNewsCard(grp, grp[0].time);
+        };
+      });
+    }
+
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      renderBottomChartFlagPins();
+    });
+
     function renderReplayState(fullSeriesReset = true) {
       if (!allCandles.length) return;
       const visible = allCandles.slice(0, currentIndex + 1);
@@ -1793,6 +2029,7 @@
       }
 
       updateHudAndPositions(currentCandle);
+      renderBottomChartFlagPins();
     }
 
     function updateHudAndPositions(currentCandle) {

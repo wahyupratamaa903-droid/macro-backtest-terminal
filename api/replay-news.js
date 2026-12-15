@@ -1,7 +1,9 @@
 import fs from 'fs';
+import path from 'path';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
+const CANDIDATE_FILES = ["api/_data/ff-verified-2007-2025.js","api/_data/ff-verified-2007-2025.json","api/history.js","js/modules/news-archive.js","scripts/news-lock.json"];
 
 const MONTHS_MAP = {
   jan: 0, januari: 0, january: 0,
@@ -87,7 +89,7 @@ function classifyMacroCategory(title) {
   const t = String(title || '').toLowerCase();
   if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
   if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
-  if (/federal funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
+  if (/federal funds|fomc|interest rate|suku bunga|fed rate|monetary policy|keterangan pers fed/.test(t)) return 'SUKU BUNGA';
   return null;
 }
 
@@ -121,17 +123,21 @@ function flattenRecords(input, out = [], inheritedKey = '', depth = 0) {
   return out;
 }
 
-async function loadDataset() {
-  try {
-    const fileUrl = new URL("./_data/ff-verified-2007-2025.js", import.meta.url);
-    if (fileUrl.pathname.endsWith('.json')) {
-      return JSON.parse(fs.readFileSync(fileUrl, 'utf8'));
-    }
-    const mod = await import(fileUrl.href);
-    return mod.default || mod;
-  } catch (_) {
-    return require("./_data/ff-verified-2007-2025.js");
+async function loadAllSources() {
+  const combined = [];
+  for (const rel of CANDIDATE_FILES) {
+    const abs = path.join(process.cwd(), rel);
+    if (!fs.existsSync(abs)) continue;
+    try {
+      if (abs.endsWith('.json')) {
+        combined.push(JSON.parse(fs.readFileSync(abs, 'utf8')));
+      } else {
+        const mod = require(abs);
+        combined.push(mod.default || mod);
+      }
+    } catch (_) {}
   }
+  return combined;
 }
 
 export default async function handler(req, res) {
@@ -139,13 +145,13 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
 
   try {
-    const rawJson = await loadDataset();
-    const records = flattenRecords(rawJson);
+    const sources = await loadAllSources();
+    const records = flattenRecords(sources);
     const dedup = new Map();
 
     for (const ev of records) {
       const currency = String(ev.currency || ev.country || 'USD').toUpperCase();
-      if (currency && currency !== 'USD' && currency !== 'US' && currency !== 'UNITED STATES') continue;
+      if (currency && currency !== 'USD' && currency !== 'US' && currency !== 'UNITED STATES' && currency !== 'AMERIKA SERIKAT') continue;
 
       const title = ev.indicator ?? ev.event ?? ev.title ?? ev.newsName ?? ev.news ?? ev.name;
       const category = classifyMacroCategory(title);
@@ -154,15 +160,19 @@ export default async function handler(req, res) {
       const time = parseTimestampSec(ev, ev._parentKey);
       if (!time) continue;
 
-      const key = `${time}-${category}`;
+      const key = `${time}-${String(title).trim().toLowerCase()}`;
       if (!dedup.has(key)) {
+        const rawImp = String(ev.impact || 'HIGH').toUpperCase();
+        const impact = rawImp.includes('LOW') ? 'LOW' : rawImp.includes('MED') ? 'MEDIUM' : 'HIGH';
         dedup.set(key, {
           time,
           category,
+          impact,
           title: String(title).trim(),
           actual: ev.actualStr ?? ev.actual ?? '-',
-          forecast: ev.forecastStr ?? ev.forecast ?? '-',
-          previous: ev.previousStr ?? ev.previous ?? '-'
+          forecast: ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '-',
+          previous: ev.previousStr ?? ev.previous ?? '-',
+          country: 'Amerika Serikat'
         });
       }
     }
@@ -176,7 +186,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      sourceFile: "./_data/ff-verified-2007-2025.js",
+      scannedFiles: CANDIDATE_FILES,
       rawCount: records.length,
       count: events.length,
       events
