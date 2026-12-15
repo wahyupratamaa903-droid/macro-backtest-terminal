@@ -643,6 +643,168 @@
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
     }
   </style>
+<style id="sessionIsolationStyles">
+  .session-bar-card {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(9, 14, 26, 0.98));
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 12px;
+    padding: 11px 12px;
+    margin-bottom: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .session-top-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .session-select-wrap {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  .session-select-wrap select {
+    width: 100%;
+    background: #060a12;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .session-btn-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .s-btn {
+    background: rgba(30, 41, 59, 0.9);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .s-btn:hover { border-color: #f59e0b; color: #fff; }
+  .s-btn-gold {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #060a12;
+    border: none;
+  }
+  .s-btn-share {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.45);
+    color: #34d399;
+  }
+  .session-meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(148, 163, 184, 0.12);
+    font-size: 11px;
+  }
+  .chart-shield-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 10.5px;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    background: rgba(16, 185, 129, 0.12);
+    color: #34d399;
+  }
+  .cloud-sync-tag {
+    color: #94a3b8;
+    font-size: 10.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .share-readonly-banner {
+    display: none;
+    background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(16, 185, 129, 0.18));
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: #e0f2fe;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .share-readonly-banner.active { display: flex; }
+  .iso-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    background: rgba(2, 6, 23, 0.78);
+    backdrop-filter: blur(3px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+  }
+  .iso-modal-backdrop.open { display: flex; }
+  .iso-modal-box {
+    width: 100%;
+    max-width: 390px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 14px;
+    padding: 16px;
+    color: #f8fafc;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+  }
+  .iso-field { margin-bottom: 10px; }
+  .iso-field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    color: #94a3b8;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+  .iso-field input, .iso-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    background: #060a12;
+    border: 1px solid #334155;
+    color: #f8fafc;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+  }
+  .share-report-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin: 10px 0;
+  }
+  .share-stat-cell {
+    background: #060a12;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 8px;
+    padding: 8px;
+  }
+  .share-stat-cell span { display: block; font-size: 10px; color: #94a3b8; }
+  .share-stat-cell strong { font-size: 13px; color: #f8fafc; font-family: 'JetBrains Mono', monospace; }
+</style>
 </head>
 <body>
   <header>
@@ -715,6 +877,85 @@
   </div>
 
   <div class="wrap">
+<!-- Session Isolation & Anti-Lookahead UI -->
+    <div class="share-readonly-banner" id="shareReadonlyBanner">
+      <div>
+        <strong>📊 MODE EVALUASI SESI DIBAGIKAN (READ-ONLY)</strong>
+        <div id="shareReadonlySubtitle" style="font-size:11px;color:#bae6fd;margin-top:2px;"></div>
+      </div>
+      <button type="button" class="s-btn s-btn-gold" id="cloneSharedSessionBtn">📥 Salin ke Sesi Saya</button>
+    </div>
+
+    <div class="session-bar-card" id="sessionIsolationBar">
+      <div class="session-top-row">
+        <div class="session-select-wrap">
+          <div style="font-size:10px;font-weight:800;color:#f59e0b;letter-spacing:0.04em;margin-bottom:4px;">
+            🗂️ ISOLASI SESI &amp; STRATEGI (SALDO &amp; JURNAL TERPISAH)
+          </div>
+          <select id="strategySessionSelect" aria-label="Pilih Sesi Strategi"></select>
+        </div>
+        <div class="session-btn-group">
+          <button type="button" class="s-btn s-btn-gold" id="newSessionBtn">+ Sesi Baru</button>
+          <button type="button" class="s-btn" id="editSessionBtn" title="Ubah Nama / Catatan Strategi">✏️ Edit</button>
+          <button type="button" class="s-btn s-btn-share" id="shareSessionBtn">🔗 Bagikan</button>
+          <button type="button" class="s-btn" id="deleteSessionBtn" title="Hapus Sesi Ini">🗑️</button>
+        </div>
+      </div>
+      <div class="session-meta-strip">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          <span class="chart-shield-tag">📊 Chart: Harga Masa Depan Tersembunyi</span>
+          <span id="sessionNoteDisplay" style="color:#cbd5e1;font-style:italic;"></span>
+        </div>
+        <div class="cloud-sync-tag" id="cloudSyncStatus">☁️ Tersimpan Otomatis</div>
+      </div>
+    </div>
+
+    <!-- Modal Buat / Edit Sesi -->
+    <div class="iso-modal-backdrop" id="sessionFormModal">
+      <div class="iso-modal-box">
+        <div style="font-size:14px;font-weight:800;color:#f59e0b;margin-bottom:10px;" id="sessionFormTitle">
+          ➕ Buat Sesi Strategi Terisolasi
+        </div>
+        <div class="iso-field">
+          <label>Nama Sesi / Strategi</label>
+          <input type="text" id="sessionNameInput" placeholder="Contoh: Sesi 2 • CPI Breakout H4" />
+        </div>
+        <div class="iso-field" id="sessionInitBalField">
+          <label>Modal Awal Sesi (USD)</label>
+          <input type="number" id="sessionInitBalInput" value="10000" min="100" step="100" />
+        </div>
+        <div class="iso-field">
+          <label>Aturan / Catatan Strategi</label>
+          <textarea id="sessionNoteInput" rows="2" placeholder="Contoh: Entry setelah close H4 pasca rilis NFP/CPI, SL 200 pips, TP 400 pips"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px;">
+          <button type="button" class="s-btn s-btn-gold" style="flex:1;justify-content:center;padding:9px;" id="saveSessionFormBtn">Simpan Sesi</button>
+          <button type="button" class="s-btn" style="flex:1;justify-content:center;padding:9px;" id="cancelSessionFormBtn">Batal</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Bagikan Sesi & Evaluasi -->
+    <div class="iso-modal-backdrop" id="shareSessionModal">
+      <div class="iso-modal-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:14px;color:#34d399;">🔗 Bagikan Hasil Evaluasi Sesi</strong>
+          <button type="button" class="s-btn" id="closeShareModalBtn">✕</button>
+        </div>
+        <div style="font-size:12px;color:#cbd5e1;" id="shareCardHeaderInfo"></div>
+        <div class="share-report-grid" id="shareReportGrid"></div>
+        <div class="iso-field">
+          <label>Tautan Evaluasi Sesi (Read-Only)</label>
+          <input type="text" id="shareUrlInput" readonly class="mono" style="font-size:11px;" />
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button type="button" class="s-btn s-btn-gold" style="flex:1;justify-content:center;padding:9px;" id="copyShareUrlBtn">📋 Salin Tautan</button>
+          <button type="button" class="s-btn s-btn-share" style="flex:1;justify-content:center;padding:9px;" id="nativeShareBtn">📲 Kirim / Share</button>
+        </div>
+      </div>
+    </div>
+    <!-- /Session Isolation UI -->
+
     <!-- Top Setup & Macro News Explorer -->
     <div class="card">
       <div class="top-bar-grid">
@@ -2386,5 +2627,547 @@
     initCalendarSelects();
     loadMarketData();
   </script>
+<script id="sessionIsolationEngine">
+(function () {
+  const SESSIONS_STORAGE_KEY = 'xau_replay_isolated_sessions_v1';
+  const ACTIVE_SESSION_KEY = 'xau_replay_active_session_id_v1';
+
+  let sessionsStore = [];
+  let activeSessionId = null;
+  let isSharedReadOnly = false;
+  let sharedSessionSnapshot = null;
+  let cloudSaveTimer = null;
+  let editingSessionId = null;
+
+  function genSessionId() {
+    return 'ses_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function getLiveBalance() {
+    if (typeof accountBalance !== 'undefined') return Number(accountBalance) || 10000;
+    if (typeof balance !== 'undefined') return Number(balance) || 10000;
+    return 10000;
+  }
+
+  function setLiveBalance(val) {
+    const num = Number(val) || 10000;
+    if (typeof accountBalance !== 'undefined') accountBalance = num;
+    if (typeof balance !== 'undefined') balance = num;
+  }
+
+  function getLiveInitialBalance() {
+    if (typeof initialBalance !== 'undefined') return Number(initialBalance) || 10000;
+    if (typeof startBalance !== 'undefined') return Number(startBalance) || 10000;
+    return 10000;
+  }
+
+  function setLiveInitialBalance(val) {
+    const num = Number(val) || 10000;
+    if (typeof initialBalance !== 'undefined') initialBalance = num;
+    if (typeof startBalance !== 'undefined') startBalance = num;
+  }
+
+  function getLiveClosedTrades() {
+    if (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) return closedTrades;
+    if (typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) return tradeHistory;
+    return [];
+  }
+
+  function setLiveClosedTrades(arr) {
+    const copy = Array.isArray(arr) ? JSON.parse(JSON.stringify(arr)) : [];
+    if (typeof closedTrades !== 'undefined') {
+      closedTrades.length = 0;
+      copy.forEach((t) => closedTrades.push(t));
+    }
+    if (typeof tradeHistory !== 'undefined') {
+      tradeHistory.length = 0;
+      copy.forEach((t) => tradeHistory.push(t));
+    }
+  }
+
+  function serializeOpenPositions() {
+    if (typeof openPositions === 'undefined' || !Array.isArray(openPositions)) return [];
+    return openPositions.map((p) => {
+      const clean = {};
+      for (const [k, v] of Object.entries(p)) {
+        if (typeof v !== 'object' || v === null) clean[k] = v;
+      }
+      return clean;
+    });
+  }
+
+  function restoreOpenPositions(savedList) {
+    if (typeof openPositions === 'undefined' || !Array.isArray(openPositions)) return;
+    if (typeof clearPriceLines === 'function') {
+      openPositions.forEach((p) => { try { clearPriceLines(p); } catch (_) {} });
+    }
+    openPositions.length = 0;
+    (savedList || []).forEach((item) => {
+      const pos = { ...item };
+      if (typeof attachPriceLines === 'function') {
+        try { attachPriceLines(pos); } catch (_) {}
+      }
+      openPositions.push(pos);
+    });
+  }
+
+  function computeSessionMetrics(ses) {
+    const trades = Array.isArray(ses.closedTrades) ? ses.closedTrades : [];
+    const initBal = Number(ses.initialBalance) || 10000;
+    const curBal = Number(ses.balance) || initBal;
+    const netPnl = curBal - initBal;
+    const netPct = initBal > 0 ? (netPnl / initBal) * 100 : 0;
+    const wins = trades.filter((t) => Number(t.pnl ?? t.profit ?? 0) > 0);
+    const losses = trades.filter((t) => Number(t.pnl ?? t.profit ?? 0) < 0);
+    const grossWin = wins.reduce((s, t) => s + Number(t.pnl ?? t.profit ?? 0), 0);
+    const grossLoss = Math.abs(losses.reduce((s, t) => s + Number(t.pnl ?? t.profit ?? 0), 0));
+    const winRate = trades.length ? (wins.length / trades.length) * 100 : 0;
+    const profitFactor = grossLoss > 0 ? (grossWin / grossLoss) : (grossWin > 0 ? 99.9 : 0);
+
+    let peak = initBal;
+    let maxDd = 0;
+    let running = initBal;
+    for (const t of trades) {
+      running += Number(t.pnl ?? t.profit ?? 0);
+      if (running > peak) peak = running;
+      const dd = peak > 0 ? ((peak - running) / peak) * 100 : 0;
+      if (dd > maxDd) maxDd = dd;
+    }
+
+    return {
+      totalTrades: trades.length,
+      winRate: winRate.toFixed(1),
+      netPnl,
+      netPct: netPct.toFixed(2),
+      profitFactor: profitFactor.toFixed(2),
+      maxDd: maxDd.toFixed(2)
+    };
+  }
+
+  function captureCurrentStateIntoActiveSession() {
+    if (isSharedReadOnly || !activeSessionId) return null;
+    const ses = sessionsStore.find((s) => s.id === activeSessionId);
+    if (!ses) return null;
+
+    ses.initialBalance = getLiveInitialBalance();
+    ses.balance = getLiveBalance();
+    ses.closedTrades = JSON.parse(JSON.stringify(getLiveClosedTrades()));
+    ses.openPositions = serializeOpenPositions();
+    if (typeof appliedStartIso !== 'undefined') ses.appliedStartIso = appliedStartIso;
+    if (typeof appliedEndIso !== 'undefined') ses.appliedEndIso = appliedEndIso;
+    if (typeof currentIndex !== 'undefined') ses.currentIndex = currentIndex;
+    if (typeof rangeStartCursor !== 'undefined') ses.rangeStartCursor = rangeStartCursor;
+    ses.updatedAt = new Date().toISOString();
+
+    persistAllSessionsLocal();
+    scheduleCloudAutoSave(ses);
+    renderSessionSelectorUI();
+    return ses;
+  }
+
+  function persistAllSessionsLocal() {
+    try {
+      localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessionsStore));
+      if (activeSessionId) localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
+    } catch (_) {}
+  }
+
+  function scheduleCloudAutoSave(sessionObj) {
+    if (!sessionObj || isSharedReadOnly) return;
+    const statusEl = document.getElementById('cloudSyncStatus');
+    if (statusEl) statusEl.textContent = '⏳ Menyimpan ke cloud...';
+
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/replay-sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session: sessionObj })
+        });
+        const data = await res.json();
+        const hhmm = new Intl.DateTimeFormat('id-ID', {
+          timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit'
+        }).format(new Date());
+        if (statusEl) {
+          statusEl.textContent = data.storage === 'neon-postgres'
+            ? `☁️ Tersimpan Otomatis (${hhmm} WIB)`
+            : `💾 Tersimpan Lokal (${hhmm} WIB)`;
+        }
+      } catch (_) {
+        if (statusEl) statusEl.textContent = '💾 Tersimpan Lokal (Offline)';
+      }
+    }, 650);
+  }
+
+  function refreshAllTradeViews() {
+    if (typeof renderClosedTrades === 'function') { try { renderClosedTrades(); } catch (_) {} }
+    if (typeof renderJournalTable === 'function') { try { renderJournalTable(); } catch (_) {} }
+    if (typeof updateAnalytics === 'function') { try { updateAnalytics(); } catch (_) {} }
+    if (typeof updatePerformanceStats === 'function') { try { updatePerformanceStats(); } catch (_) {} }
+    if (typeof renderReplayState === 'function' && typeof allCandles !== 'undefined' && allCandles.length) {
+      try { renderReplayState(true); } catch (_) {}
+    }
+  }
+
+  function applySessionToWorkspace(ses) {
+    if (!ses) return;
+    setLiveInitialBalance(ses.initialBalance || 10000);
+    setLiveBalance(ses.balance ?? ses.initialBalance ?? 10000);
+    setLiveClosedTrades(ses.closedTrades || []);
+
+    if (ses.appliedStartIso && ses.appliedEndIso && typeof appliedStartIso !== 'undefined') {
+      const rangeChanged = appliedStartIso !== ses.appliedStartIso || appliedEndIso !== ses.appliedEndIso;
+      appliedStartIso = ses.appliedStartIso;
+      appliedEndIso = ses.appliedEndIso;
+      const rangeInput = document.getElementById('dateRangeDisplay') || document.getElementById('dateRangePicker');
+      if (rangeInput && typeof isoToDisplay === 'function') {
+        rangeInput.value = `${isoToDisplay(appliedStartIso)} - ${isoToDisplay(appliedEndIso)}`;
+      }
+      if (rangeChanged && typeof applySelectedDateRange === 'function') {
+        applySelectedDateRange(false);
+      }
+    }
+
+    if (typeof allCandles !== 'undefined' && allCandles.length && typeof ses.currentIndex === 'number') {
+      rangeStartCursor = Math.min(Number(ses.rangeStartCursor || 0), allCandles.length - 1);
+      currentIndex = Math.max(0, Math.min(ses.currentIndex, allCandles.length - 1));
+    }
+
+    restoreOpenPositions(ses.openPositions || []);
+    refreshAllTradeViews();
+    renderSessionSelectorUI();
+  }
+
+  function renderSessionSelectorUI() {
+    const sel = document.getElementById('strategySessionSelect');
+    const noteEl = document.getElementById('sessionNoteDisplay');
+    if (!sel) return;
+
+    const list = isSharedReadOnly && sharedSessionSnapshot ? [sharedSessionSnapshot] : sessionsStore;
+    sel.innerHTML = list.map((s) => {
+      const bal = Number(s.balance ?? s.initialBalance ?? 10000).toFixed(2);
+      const cnt = Array.isArray(s.closedTrades) ? s.closedTrades.length : 0;
+      return `<option value="${s.id}" ${s.id === activeSessionId ? 'selected' : ''}>${s.name} • $${bal} (${cnt} Trade)</option>`;
+    }).join('');
+
+    const current = list.find((s) => s.id === activeSessionId) || list[0];
+    if (noteEl) {
+      noteEl.textContent = current?.strategyNote ? `“${current.strategyNote}”` : 'Saldo & riwayat terisolasi penuh antar sesi';
+    }
+  }
+
+  // Sinkronkan progres ke penyimpanan sesi setiap kali replay melangkah (tanpa menyensor berita & tanpa mengunci mundur)
+  if (typeof renderReplayState === 'function') {
+    const origRender = renderReplayState;
+    window.renderReplayState = renderReplayState = function () {
+      const res = origRender.apply(this, arguments);
+      if (!isSharedReadOnly && activeSessionId) {
+        const ses = sessionsStore.find((s) => s.id === activeSessionId);
+        if (ses && typeof currentIndex !== 'undefined') {
+          ses.currentIndex = currentIndex;
+          ses.balance = getLiveBalance();
+          ses.closedTrades = JSON.parse(JSON.stringify(getLiveClosedTrades()));
+          ses.openPositions = serializeOpenPositions();
+          persistAllSessionsLocal();
+        }
+      }
+      return res;
+    };
+  }
+
+  // Auto-save saat tombol order/close ditekan; cegah eksekusi order hanya pada mode tautan evaluasi read-only
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const id = btn.id || '';
+    const label = (btn.textContent || '').trim();
+
+    if (isSharedReadOnly && (id === 'buyBtn' || id === 'sellBtn' || id === 'closeAllBtn' || id === 'beAllBtn')) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      if (typeof showToast === 'function') {
+        showToast('📊 Mode Evaluasi Read-Only: klik "Salin ke Sesi Saya" untuk mulai trading.', true);
+      }
+      return;
+    }
+
+    if (!isSharedReadOnly && /buy|sell|close|tutup|be/i.test(id + ' ' + label)) {
+      setTimeout(() => captureCurrentStateIntoActiveSession(), 120);
+    }
+  }, true);
+
+  document.getElementById('strategySessionSelect').onchange = (e) => {
+    if (isSharedReadOnly) return;
+    captureCurrentStateIntoActiveSession();
+    activeSessionId = e.target.value;
+    persistAllSessionsLocal();
+    const target = sessionsStore.find((s) => s.id === activeSessionId);
+    if (target) {
+      applySessionToWorkspace(target);
+      if (typeof showToast === 'function') showToast(`🗂️ Beralih ke: ${target.name}`);
+    }
+  };
+
+  document.getElementById('newSessionBtn').onclick = () => {
+    editingSessionId = null;
+    document.getElementById('sessionFormTitle').textContent = '➕ Buat Sesi Strategi Terisolasi';
+    document.getElementById('sessionNameInput').value = `Sesi ${sessionsStore.length + 1} • Strategi Baru`;
+    document.getElementById('sessionInitBalField').style.display = 'block';
+    document.getElementById('sessionInitBalInput').value = '10000';
+    document.getElementById('sessionNoteInput').value = '';
+    document.getElementById('sessionFormModal').classList.add('open');
+  };
+
+  document.getElementById('editSessionBtn').onclick = () => {
+    const cur = sessionsStore.find((s) => s.id === activeSessionId);
+    if (!cur) return;
+    editingSessionId = cur.id;
+    document.getElementById('sessionFormTitle').textContent = '✏️ Edit Identitas & Catatan Sesi';
+    document.getElementById('sessionNameInput').value = cur.name;
+    document.getElementById('sessionInitBalField').style.display = 'none';
+    document.getElementById('sessionNoteInput').value = cur.strategyNote || '';
+    document.getElementById('sessionFormModal').classList.add('open');
+  };
+
+  document.getElementById('cancelSessionFormBtn').onclick = () => {
+    document.getElementById('sessionFormModal').classList.remove('open');
+  };
+
+  document.getElementById('saveSessionFormBtn').onclick = () => {
+    const name = document.getElementById('sessionNameInput').value.trim() || `Sesi ${sessionsStore.length + 1}`;
+    const note = document.getElementById('sessionNoteInput').value.trim();
+
+    if (editingSessionId) {
+      const target = sessionsStore.find((s) => s.id === editingSessionId);
+      if (target) {
+        target.name = name;
+        target.strategyNote = note;
+        target.updatedAt = new Date().toISOString();
+        persistAllSessionsLocal();
+        scheduleCloudAutoSave(target);
+        renderSessionSelectorUI();
+      }
+      document.getElementById('sessionFormModal').classList.remove('open');
+      if (typeof showToast === 'function') showToast('✅ Detail sesi diperbarui!');
+      return;
+    }
+
+    captureCurrentStateIntoActiveSession();
+    const initBal = Math.max(100, Number(document.getElementById('sessionInitBalInput').value) || 10000);
+    const newSes = {
+      id: genSessionId(),
+      name,
+      strategyNote: note,
+      initialBalance: initBal,
+      balance: initBal,
+      appliedStartIso: typeof appliedStartIso !== 'undefined' ? appliedStartIso : '2020-01-01',
+      appliedEndIso: typeof appliedEndIso !== 'undefined' ? appliedEndIso : '2020-12-31',
+      currentIndex: typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0,
+      rangeStartCursor: typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0,
+      openPositions: [],
+      closedTrades: [],
+      updatedAt: new Date().toISOString()
+    };
+
+    sessionsStore.unshift(newSes);
+    activeSessionId = newSes.id;
+    persistAllSessionsLocal();
+    applySessionToWorkspace(newSes);
+    scheduleCloudAutoSave(newSes);
+    document.getElementById('sessionFormModal').classList.remove('open');
+    if (typeof showToast === 'function') showToast(`✨ ${newSes.name} dibuat (Saldo terisolasi $${initBal.toFixed(2)})`);
+  };
+
+  document.getElementById('deleteSessionBtn').onclick = async () => {
+    if (sessionsStore.length <= 1) {
+      if (typeof showToast === 'function') showToast('Minimal harus ada 1 sesi aktif.', true);
+      return;
+    }
+    const cur = sessionsStore.find((s) => s.id === activeSessionId);
+    if (!cur) return;
+    sessionsStore = sessionsStore.filter((s) => s.id !== cur.id);
+    activeSessionId = sessionsStore[0].id;
+    persistAllSessionsLocal();
+    applySessionToWorkspace(sessionsStore[0]);
+    try { await fetch(`/api/replay-sessions?id=${encodeURIComponent(cur.id)}`, { method: 'DELETE' }); } catch (_) {}
+    if (typeof showToast === 'function') showToast(`🗑️ Sesi "${cur.name}" dihapus.`);
+  };
+
+  document.getElementById('shareSessionBtn').onclick = async () => {
+    const ses = isSharedReadOnly ? sharedSessionSnapshot : captureCurrentStateIntoActiveSession();
+    if (!ses) return;
+
+    try {
+      await fetch('/api/replay-sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: ses })
+      });
+    } catch (_) {}
+
+    const metrics = computeSessionMetrics(ses);
+    const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(ses.id)}`;
+
+    document.getElementById('shareCardHeaderInfo').innerHTML = `
+      <strong>${ses.name}</strong> • Periode <code>${ses.appliedStartIso || ''} s/d ${ses.appliedEndIso || ''}</code>
+      ${ses.strategyNote ? `<div style="color:#94a3b8;font-size:11px;margin-top:2px;">${ses.strategyNote}</div>` : ''}
+    `;
+
+    const pnlColor = metrics.netPnl >= 0 ? '#34d399' : '#f87171';
+    document.getElementById('shareReportGrid').innerHTML = `
+      <div class="share-stat-cell"><span>SALDO AKHIR</span><strong>$${Number(ses.balance).toFixed(2)}</strong></div>
+      <div class="share-stat-cell"><span>NET PROFIT / LOSS</span><strong style="color:${pnlColor};">${metrics.netPnl >= 0 ? '+' : ''}$${metrics.netPnl.toFixed(2)} (${metrics.netPct}%)</strong></div>
+      <div class="share-stat-cell"><span>WIN RATE (${metrics.totalTrades} TRADE)</span><strong>${metrics.winRate}%</strong></div>
+      <div class="share-stat-cell"><span>PROFIT FACTOR / MAX DD</span><strong>${metrics.profitFactor} / ${metrics.maxDd}%</strong></div>
+    `;
+
+    document.getElementById('shareUrlInput').value = shareUrl;
+    document.getElementById('shareSessionModal').classList.add('open');
+  };
+
+  document.getElementById('closeShareModalBtn').onclick = () => {
+    document.getElementById('shareSessionModal').classList.remove('open');
+  };
+
+  document.getElementById('copyShareUrlBtn').onclick = async () => {
+    const url = document.getElementById('shareUrlInput').value;
+    try {
+      await navigator.clipboard.writeText(url);
+      if (typeof showToast === 'function') showToast('📋 Tautan evaluasi sesi berhasil disalin!');
+    } catch (_) {
+      document.getElementById('shareUrlInput').select();
+      document.execCommand('copy');
+      if (typeof showToast === 'function') showToast('📋 Tautan disalin!');
+    }
+  };
+
+  document.getElementById('nativeShareBtn').onclick = async () => {
+    const url = document.getElementById('shareUrlInput').value;
+    const ses = sessionsStore.find((s) => s.id === activeSessionId) || sharedSessionSnapshot;
+    const metrics = ses ? computeSessionMetrics(ses) : { netPct: '0', winRate: '0', totalTrades: 0 };
+    const text = `Evaluasi Backtest XAUUSD — ${ses?.name || 'Sesi Replay'}
+Net PnL: ${metrics.netPct}% | Win Rate: ${metrics.winRate}% (${metrics.totalTrades} trade)
+Lihat grafik & jurnal lengkap:`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: ses?.name || 'Evaluasi Backtest XAUUSD', text, url });
+        return;
+      } catch (_) {}
+    }
+    document.getElementById('copyShareUrlBtn').click();
+  };
+
+  document.getElementById('cloneSharedSessionBtn').onclick = () => {
+    if (!sharedSessionSnapshot) return;
+    const cloned = {
+      ...JSON.parse(JSON.stringify(sharedSessionSnapshot)),
+      id: genSessionId(),
+      name: `${sharedSessionSnapshot.name} (Salinan)`,
+      updatedAt: new Date().toISOString()
+    };
+    sessionsStore.unshift(cloned);
+    activeSessionId = cloned.id;
+    isSharedReadOnly = false;
+    persistAllSessionsLocal();
+    scheduleCloudAutoSave(cloned);
+    window.history.replaceState({}, '', window.location.pathname);
+    document.getElementById('shareReadonlyBanner').classList.remove('active');
+    ['newSessionBtn', 'editSessionBtn', 'deleteSessionBtn'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'inline-flex';
+    });
+    applySessionToWorkspace(cloned);
+    if (typeof showToast === 'function') showToast('📥 Sesi berhasil disalin ke akun Anda!');
+  };
+
+  async function initSessionIsolation() {
+    const params = new URLSearchParams(window.location.search);
+    const shareId = params.get('share');
+
+    try {
+      const raw = localStorage.getItem(SESSIONS_STORAGE_KEY);
+      if (raw) sessionsStore = JSON.parse(raw);
+      activeSessionId = localStorage.getItem(ACTIVE_SESSION_KEY);
+    } catch (_) {}
+
+    if (shareId) {
+      try {
+        const res = await fetch(`/api/replay-sessions?id=${encodeURIComponent(shareId)}`);
+        const data = await res.json();
+        if (data.ok && data.session) {
+          isSharedReadOnly = true;
+          sharedSessionSnapshot = data.session;
+          activeSessionId = data.session.id;
+          const metrics = computeSessionMetrics(data.session);
+          document.getElementById('shareReadonlyBanner').classList.add('active');
+          document.getElementById('shareReadonlySubtitle').textContent =
+            `${data.session.name} • Saldo: $${Number(data.session.balance).toFixed(2)} (${metrics.netPct}%) • Win Rate: ${metrics.winRate}%`;
+          ['newSessionBtn', 'editSessionBtn', 'deleteSessionBtn'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+          });
+          setTimeout(() => applySessionToWorkspace(data.session), 500);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    try {
+      const res = await fetch('/api/replay-sessions');
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.sessions) && data.sessions.length) {
+        const merged = new Map();
+        sessionsStore.forEach((s) => merged.set(s.id, s));
+        data.sessions.forEach((remote) => {
+          const local = merged.get(remote.id);
+          if (!local || new Date(remote.updatedAt || 0) >= new Date(local.updatedAt || 0)) {
+            merged.set(remote.id, remote);
+          }
+        });
+        sessionsStore = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
+        );
+      }
+    } catch (_) {}
+
+    if (!sessionsStore.length) {
+      const initialSes = {
+        id: genSessionId(),
+        name: 'Sesi 1 • Strategi Utama',
+        strategyNote: 'Macro NFP / CPI / Suku Bunga H4',
+        initialBalance: getLiveInitialBalance(),
+        balance: getLiveBalance(),
+        appliedStartIso: typeof appliedStartIso !== 'undefined' ? appliedStartIso : '2020-01-01',
+        appliedEndIso: typeof appliedEndIso !== 'undefined' ? appliedEndIso : '2020-12-31',
+        currentIndex: typeof currentIndex !== 'undefined' ? currentIndex : 0,
+        rangeStartCursor: typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0,
+        openPositions: serializeOpenPositions(),
+        closedTrades: JSON.parse(JSON.stringify(getLiveClosedTrades())),
+        updatedAt: new Date().toISOString()
+      };
+      sessionsStore = [initialSes];
+      activeSessionId = initialSes.id;
+      persistAllSessionsLocal();
+      scheduleCloudAutoSave(initialSes);
+    }
+
+    if (!activeSessionId || !sessionsStore.some((s) => s.id === activeSessionId)) {
+      activeSessionId = sessionsStore[0].id;
+    }
+
+    const activeObj = sessionsStore.find((s) => s.id === activeSessionId);
+    renderSessionSelectorUI();
+    setTimeout(() => applySessionToWorkspace(activeObj), 450);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initSessionIsolation);
+  } else {
+    initSessionIsolation();
+  }
+})();
+</script>
 </body>
 </html>
