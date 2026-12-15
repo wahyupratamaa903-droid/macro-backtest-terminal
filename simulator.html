@@ -1369,9 +1369,10 @@
         category: ev.category || classifyMacroClient(title, ev.code),
         impact,
         title: String(title).trim(),
-        actual: ev.actualStr ?? ev.actual ?? '-',
-        forecast: ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '-',
-        previous: ev.previousStr ?? ev.previous ?? '-',
+        actual: String(ev.actualStr ?? ev.actual ?? '').trim() || '-',
+        forecast: String(ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '').trim() || '-',
+        previous: String(ev.previousStr ?? ev.previous ?? '').trim() || '-',
+        note: ev.note || '',
         country: ev.country || 'Amerika Serikat'
       };
     }
@@ -1590,7 +1591,7 @@
         <button type="button" class="macro-pill" data-ev-idx="${origIdx}">
           <div><span class="macro-cat">${ev.category}</span><strong>${ev.title}</strong></div>
           <div style="color:var(--muted);font-size:10px;margin-top:2px;">
-            ${formatShortDateWib(ev.time)} WIB • Act: <strong style="color:#f8fafc;">${ev.actual}</strong> | Fc: ${ev.forecast}
+            ${formatShortDateWib(ev.time)} WIB • ${ev.actual === '-' && ev.forecast === '-' ? '<span style="color:#94a3b8;">FOMC Statement (Tanpa angka)</span>' : `Act: <strong style="color:#f8fafc;">${ev.actual}</strong> | Fc: ${ev.forecast}`}
           </div>
         </button>
       `).join('');
@@ -1969,6 +1970,7 @@
           <div class="tv-kv-row"><span>Consensus</span><strong class="mono">${ev.forecast}</strong></div>
           <div class="tv-kv-row"><span>Previous</span><strong class="mono">${ev.previous}</strong></div>
           <div class="tv-kv-row"><span>Country</span><strong>${ev.country || 'Amerika Serikat'} 🇺🇸</strong></div>
+          ${ev.note ? `<div style="margin-top:8px;padding:6px 8px;border-radius:6px;background:rgba(148,163,184,0.1);font-size:11px;color:#94a3b8;">ℹ️ ${ev.note}</div>` : ''}
         </div>
       `).join('') + `
         <div style="margin-top:14px;display:flex;gap:8px;">
@@ -2062,7 +2064,7 @@
           position: 'aboveBar',
           color: '#f59e0b',
           shape: 'arrowDown',
-          text: `${e.category} (${e.actual})`
+          text: e.actual && e.actual !== '-' ? `${e.category} (${e.actual})` : e.category
         };
       });
       candleSeries.setMarkers(markers);

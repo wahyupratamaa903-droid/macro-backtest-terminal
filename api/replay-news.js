@@ -9,6 +9,12 @@ function getVerifiedArchiveRows() {
   return [];
 }
 
+function cleanVal(v) {
+  if (v == null) return '-';
+  const s = String(v).trim();
+  return s ? s : '-';
+}
+
 function mapCategory(code, title) {
   const c = String(code || '').toUpperCase();
   if (c === 'NFP') return 'NFP';
@@ -44,14 +50,20 @@ function normalizeVerifiedRow(ev) {
 
   if (!time) return null;
 
+  const actual = cleanVal(ev.actual ?? ev.actualStr);
+  const forecast = cleanVal(ev.forecast ?? ev.forecastStr);
+  const previous = cleanVal(ev.previous ?? ev.previousStr);
+  const isNoNumericRelease = actual === '-' && forecast === '-' && previous === '-';
+
   return {
     time,
     category,
     impact: 'HIGH',
     title,
-    actual: ev.actual ?? ev.actualStr ?? '-',
-    forecast: ev.forecast ?? ev.forecastStr ?? '-',
-    previous: ev.previous ?? ev.previousStr ?? '-',
+    actual,
+    forecast,
+    previous,
+    note: isNoNumericRelease ? 'FOMC Statement (tidak ada angka rilis di arsip Forex Factory)' : '',
     country: 'Amerika Serikat'
   };
 }
