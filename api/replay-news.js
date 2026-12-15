@@ -1,5 +1,10 @@
-import { createRequire } from 'module';
-const require = createRequire(import.meta.url);
+import fs from 'fs';
+import * as modSource0 from "./_data/ff-verified-2007-2025.js";
+const rawSource0 = modSource0.default || modSource0;
+const rawSource1 = JSON.parse(fs.readFileSync(new URL("./_data/ff-verified-2007-2025.json", import.meta.url), 'utf8'));
+
+const ALL_RAW_SOURCES = [rawSource0, rawSource1];
+const BUNDLED_FILES = ["api/_data/ff-verified-2007-2025.js","api/_data/ff-verified-2007-2025.json"];
 
 const MONTHS_MAP = {
   jan: 0, januari: 0, january: 0,
@@ -42,7 +47,13 @@ function parseTimestampSec(ev, fallbackDateKey = '') {
     if (Number.isFinite(p)) return Math.floor(p / 1000);
   }
 
-  const dateStr = String(ev.date || ev.releaseDate || ev.day || fallbackDateKey || ev.time || '').trim();
+  if (ev.year && ev.month && ev.day) {
+    const { hh, mm, isWib } = parseTimeParts(ev.timeWib ?? ev.time ?? ev.wib ?? ev.hour);
+    const tzOffsetMs = isWib ? 7 * 3600 * 1000 : -5 * 3600 * 1000;
+    return Math.floor((Date.UTC(Number(ev.year), Number(ev.month) - 1, Number(ev.day), hh, mm) - tzOffsetMs) / 1000);
+  }
+
+  const dateStr = String(ev.date || ev.releaseDate || ev.day || ev.tanggal || fallbackDateKey || ev.time || '').trim();
   const { hh, mm, isWib } = parseTimeParts(ev.timeWib ?? ev.time ?? ev.wib ?? ev.hour);
   const tzOffsetMs = isWib ? 7 * 3600 * 1000 : -5 * 3600 * 1000;
 
@@ -51,7 +62,7 @@ function parseTimestampSec(ev, fallbackDateKey = '') {
     return Math.floor((Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), hh, mm) - tzOffsetMs) / 1000);
   }
 
-  const mdyNum = dateStr.match(/(\d{1,2})[-/.](d{1,2})[-/.](\d{4})/);
+  const mdyNum = dateStr.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
   if (mdyNum) {
     const a = Number(mdyNum[1]);
     const b = Number(mdyNum[2]);
@@ -124,16 +135,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
 
   try {
-    const sources = [];
-    const loadedFiles = [];
-    const loadErrors = [];
-  try { const m0 = require("./_data/ff-verified-2007-2025.js"); sources.push(m0.default || m0); loadedFiles.push("./_data/ff-verified-2007-2025.js"); } catch (e) { loadErrors.push("./_data/ff-verified-2007-2025.js" + ': ' + e.message); }
-  try { const m1 = require("./_data/ff-verified-2007-2025.json"); sources.push(m1.default || m1); loadedFiles.push("./_data/ff-verified-2007-2025.json"); } catch (e) { loadErrors.push("./_data/ff-verified-2007-2025.json" + ': ' + e.message); }
-  try { const m2 = require("./history.js"); sources.push(m2.default || m2); loadedFiles.push("./history.js"); } catch (e) { loadErrors.push("./history.js" + ': ' + e.message); }
-  try { const m3 = require("../js/modules/news-archive.js"); sources.push(m3.default || m3); loadedFiles.push("../js/modules/news-archive.js"); } catch (e) { loadErrors.push("../js/modules/news-archive.js" + ': ' + e.message); }
-  try { const m4 = require("../scripts/news-lock.json"); sources.push(m4.default || m4); loadedFiles.push("../scripts/news-lock.json"); } catch (e) { loadErrors.push("../scripts/news-lock.json" + ': ' + e.message); }
-
-    const records = flattenRecords(sources);
+    const records = flattenRecords(ALL_RAW_SOURCES);
     const dedup = new Map();
 
     for (const ev of records) {
@@ -173,8 +175,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      loadedFiles,
-      loadErrors,
+      bundledFiles: BUNDLED_FILES,
       rawCount: records.length,
       count: events.length,
       events

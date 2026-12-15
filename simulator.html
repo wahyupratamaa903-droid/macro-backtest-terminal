@@ -739,8 +739,14 @@
       </div>
 
       <div class="macro-strip">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
           <span style="font-size:10px;font-weight:700;color:var(--muted);" id="macroCountLabel">📰 RILIS BERITA MAKRO PADA RENTANG TERPILIH:</span>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;" id="macroCatFilterRow">
+            <button type="button" class="chip active" data-news-cat="ALL">Semua</button>
+            <button type="button" class="chip" data-news-cat="NFP">NFP</button>
+            <button type="button" class="chip" data-news-cat="CPI">CPI</button>
+            <button type="button" class="chip" data-news-cat="SUKU BUNGA">Suku Bunga</button>
+          </div>
         </div>
         <div class="macro-pills mono" id="macroPillsContainer"></div>
       </div>
@@ -928,6 +934,7 @@
     let rawArchiveEvents = [];
     let allCandles = [];
     let allEvents = [];
+    let activeNewsCatFilter = 'ALL';
     let currentIndex = 0;
     let rangeStartCursor = 0;
     let playTimer = null;
@@ -1539,20 +1546,24 @@
       const pillsBox = document.getElementById('macroPillsContainer');
       const countLbl = document.getElementById('macroCountLabel');
 
-      countLbl.textContent = `📰 RILIS BERITA MAKRO TERVERIFIKASI (${allEvents.length} EVENT):`;
+      const filteredList = allEvents
+        .map((ev, origIdx) => ({ ev, origIdx }))
+        .filter(({ ev }) => activeNewsCatFilter === 'ALL' || ev.category === activeNewsCatFilter);
 
-      if (!allEvents.length) {
+      countLbl.textContent = `📰 RILIS BERITA MAKRO TERVERIFIKASI (${filteredList.length} / ${allEvents.length} EVENT):`;
+
+      if (!filteredList.length) {
         sel.innerHTML = '<option value="">Tidak ada jadwal NFP/CPI/Suku Bunga pada rentang ini</option>';
         pillsBox.innerHTML = '<div style="font-size:11px;color:var(--muted);white-space:normal;line-height:1.4;">Pilih rentang tahun/bulan lain untuk melihat rilis NFP, CPI, &amp; Suku Bunga.</div>';
         return;
       }
 
-      sel.innerHTML = allEvents.map((ev, idx) => (
-        `<option value="${idx}">[${ev.category}] ${formatWib(ev.time)} • ${ev.title} (Act: ${ev.actual} / Fc: ${ev.forecast})</option>`
+      sel.innerHTML = filteredList.map(({ ev, origIdx }) => (
+        `<option value="${origIdx}">[${ev.category}] ${formatWib(ev.time)} • ${ev.title} (Act: ${ev.actual} / Fc: ${ev.forecast})</option>`
       )).join('');
 
-      pillsBox.innerHTML = allEvents.map((ev, idx) => `
-        <button type="button" class="macro-pill" data-ev-idx="${idx}">
+      pillsBox.innerHTML = filteredList.map(({ ev, origIdx }) => `
+        <button type="button" class="macro-pill" data-ev-idx="${origIdx}">
           <div><span class="macro-cat">${ev.category}</span><strong>${ev.title}</strong></div>
           <div style="color:var(--muted);font-size:10px;margin-top:2px;">
             ${formatShortDateWib(ev.time)} WIB • Act: <strong style="color:#f8fafc;">${ev.actual}</strong> | Fc: ${ev.forecast}
@@ -1569,6 +1580,15 @@
         };
       });
     }
+
+    document.querySelectorAll('[data-news-cat]').forEach((chip) => {
+      chip.onclick = () => {
+        document.querySelectorAll('[data-news-cat]').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        activeNewsCatFilter = chip.dataset.newsCat;
+        populateMacroEventsUI();
+      };
+    });
 
     async function loadMarketData() {
       await hydratePersistentJournal();
