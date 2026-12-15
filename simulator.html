@@ -2966,6 +2966,132 @@
     initCalendarSelects();
     loadMarketData();
   
+
+// === ISOLATED EQUITY & DRAWDOWN RECALCULATOR ===
+window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) {
+  const initBal = Number(initBalOverride ?? (typeof initialBalance !== 'undefined' ? initialBalance : (typeof startBalance !== 'undefined' ? startBalance : 10000))) || 10000;
+  const trades = Array.isArray(tradesOverride)
+    ? tradesOverride
+    : ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
+      : ((typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) ? tradeHistory : []));
+
+  // Reset variabel global riwayat ekuitas/puncak saldo jika ada di scope utama
+  if (typeof peakBalance !== 'undefined') peakBalance = initBal;
+  if (typeof peakEquity !== 'undefined') peakEquity = initBal;
+  if (typeof maxBalance !== 'undefined') maxBalance = initBal;
+  if (typeof maxEquity !== 'undefined') maxEquity = initBal;
+  if (typeof maxDrawdown !== 'undefined') maxDrawdown = 0;
+
+  // Bangun ulang array equityHistory / equityCurve hanya dari initialBalance + trades milik sesi ini
+  const rebuiltPoints = [{ equity: initBal, balance: initBal, tradeIndex: 0 }];
+  let runBal = initBal;
+  let peak = initBal;
+  let maxDdPct = 0;
+
+  for (let i = 0; i < trades.length; i++) {
+    const pnl = Number(trades[i].pnl ?? trades[i].profit ?? 0) || 0;
+    runBal += pnl;
+    if (runBal > peak) peak = runBal;
+    const dd = peak > 0 ? ((peak - runBal) / peak) * 100 : 0;
+    if (dd > maxDdPct) maxDdPct = dd;
+    rebuiltPoints.push({ equity: runBal, balance: runBal, tradeIndex: i + 1 });
+  }
+
+  if (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory)) {
+    equityHistory.length = 0;
+    rebuiltPoints.forEach((pt) => equityHistory.push(pt));
+  }
+  if (typeof equityCurve !== 'undefined' && Array.isArray(equityCurve)) {
+    equityCurve.length = 0;
+    rebuiltPoints.forEach((pt) => equityCurve.push(pt));
+  }
+
+  // Panggil fungsi analitik bawaan lebih dulu
+  if (typeof updateAnalytics === 'function') { try { updateAnalytics(); } catch (_) {} }
+  if (typeof updatePerformanceStats === 'function') { try { updatePerformanceStats(); } catch (_) {} }
+    if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') { try { window.__SYNC_ISOLATED_ANALYTICS__(initBal, targetTrades); } catch (_) {} }
+  if (typeof drawEquityCurve === 'function') { try { drawEquityCurve(); } catch (_) {} }
+
+  // Pastikan kartu ANALITIK PERFORMA MYFXBOOK menampilkan angka & kurva presisi milik sesi aktif
+  const analyticsHeading = Array.from(document.querySelectorAll('h2, h3, div, span')).find(
+    (el) => el.children.length === 0 && /ANALITIK PERFORMA/i.test(el.textContent || '')
+  );
+  const analyticsCard = analyticsHeading
+    ? (analyticsHeading.closest('.card, .panel, section, div[style*="border"]') || analyticsHeading.parentElement)
+    : document;
+
+  if (analyticsCard) {
+    // Koreksi nilai MAX DRAWDOWN pada DOM
+    analyticsCard.querySelectorAll('div, span, strong').forEach((el) => {
+      if (el.children.length === 0 && /^MAX DRAWDOWN$/i.test((el.textContent || '').trim())) {
+        const box = el.parentElement;
+        if (box) {
+          const valEl = Array.from(box.querySelectorAll('div, span, strong')).find(
+            (c) => c !== el && c.children.length === 0 && /%/.test(c.textContent || '')
+          );
+          if (valEl) {
+            valEl.textContent = `${maxDdPct.toFixed(2)}%`;
+            valEl.style.color = maxDdPct > 0 ? '#f87171' : '#e2e8f0';
+          }
+        }
+      }
+    });
+
+    // Jika sesi masih 0 trade (atau gambar ulang kurva SVG sesuai sesi aktif), pastikan tidak ada kurva sisa sesi lain
+    const svgEl = analyticsCard.querySelector('svg');
+    if (svgEl) {
+      const w = Number(svgEl.getAttribute('width')) || svgEl.clientWidth || 320;
+      const h = Number(svgEl.getAttribute('height')) || svgEl.clientHeight || 110;
+      const padX = 8;
+      const padY = 14;
+
+      if (trades.length === 0) {
+        const midY = (h / 2).toFixed(1);
+        svgEl.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        svgEl.innerHTML = `
+          <line x1="${padX}" y1="${midY}" x2="${w - padX}" y2="${midY}"
+                stroke="#475569" stroke-width="2" stroke-dasharray="4 4" />
+          <circle cx="${padX}" cy="${midY}" r="3.5" fill="#94a3b8" />
+        `;
+      } else {
+        const vals = rebuiltPoints.map((p) => p.equity);
+        const minV = Math.min(...vals);
+        const maxV = Math.max(...vals);
+        const span = Math.max(maxV - minV, 1);
+        const stepX = (w - padX * 2) / Math.max(vals.length - 1, 1);
+        const pts = vals.map((v, idx) => {
+          const x = (padX + idx * stepX).toFixed(1);
+          const y = (h - padY - ((v - minV) / span) * (h - padY * 2)).toFixed(1);
+          return `${x},${y}`;
+        }).join(' ');
+        const strokeColor = runBal >= initBal ? '#22c55e' : '#ef4444';
+        svgEl.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        svgEl.innerHTML = `
+          <polyline fill="none" stroke="${strokeColor}" stroke-width="2.2"
+                    stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+        `;
+      }
+    }
+
+    const canvasEl = analyticsCard.querySelector('canvas');
+    if (canvasEl && trades.length === 0) {
+      const ctx = canvasEl.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+        ctx.save();
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(10, canvasEl.height / 2);
+        ctx.lineTo(canvasEl.width - 10, canvasEl.height / 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+};
+
 // === INTERNAL SESSION ISOLATION BRIDGE ===
 window.__XAU_SIM_BRIDGE__ = {
   getState() {
@@ -3110,6 +3236,7 @@ window.__XAU_SIM_BRIDGE__ = {
     if (typeof renderJournalTable === 'function') { try { renderJournalTable(); } catch (_) {} }
     if (typeof updateAnalytics === 'function') { try { updateAnalytics(); } catch (_) {} }
     if (typeof updatePerformanceStats === 'function') { try { updatePerformanceStats(); } catch (_) {} }
+    if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') { try { window.__SYNC_ISOLATED_ANALYTICS__(initBal, targetTrades); } catch (_) {} }
     if (typeof renderReplayState === 'function' && typeof allCandles !== 'undefined' && allCandles.length) {
       try { renderReplayState(true); } catch (_) {}
     }
@@ -3842,6 +3969,30 @@ Lihat grafik & jurnal lengkap:`;
     document.addEventListener('DOMContentLoaded', applyAdaptiveLayout);
   } else {
     applyAdaptiveLayout();
+  }
+})();
+</script>
+<script id="isolatedAnalyticsFix">
+(function () {
+  function syncNow() {
+    if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
+      try { window.__SYNC_ISOLATED_ANALYTICS__(); } catch (_) {}
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const txt = `${btn.id || ''} ${btn.textContent || ''}`;
+    if (/close|tutup|hapus jurnal|reset/i.test(txt)) {
+      setTimeout(syncNow, 150);
+    }
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(syncNow, 650));
+  } else {
+    setTimeout(syncNow, 650);
   }
 })();
 </script>
