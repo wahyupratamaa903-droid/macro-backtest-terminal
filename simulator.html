@@ -340,8 +340,8 @@
     .btn-cyan { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
     .btn-live { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
     .btn-live.active { background: #ef4444; color: #fff; box-shadow: 0 0 14px rgba(239, 68, 68, 0.55); }
-    .btn-buy { background: linear-gradient(135deg, #10b981, #059669); color: #04130d; border: none; font-size: 13px; padding: 10px; }
-    .btn-sell { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; border: none; font-size: 13px; padding: 10px; }
+    .btn-buy { background: linear-gradient(135deg, #10b981, #059669); color: #04130d; border: none; font-size: 12px; padding: 10px 6px; min-width: 0; }
+    .btn-sell { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; border: none; font-size: 12px; padding: 10px 6px; min-width: 0; }
 
     .chip-row {
       display: flex;
@@ -973,12 +973,31 @@
     ];
 
     const chartEl = document.getElementById('replayChart');
+    const wibCrosshairFmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit', month: 'short', year: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+    const wibTickFmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit', month: 'short',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+
     const chart = LightweightCharts.createChart(chartEl, {
       layout: { background: { color: '#060a12' }, textColor: '#94a3b8' },
       grid: { vertLines: { color: 'rgba(148,163,184,0.08)' }, horzLines: { color: 'rgba(148,163,184,0.08)' } },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      localization: {
+        timeFormatter: (unixSec) => wibCrosshairFmt.format(new Date(unixSec * 1000)).replace(',', '') + ' WIB'
+      },
       rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
-      timeScale: { borderColor: 'rgba(148,163,184,0.2)', timeVisible: true, secondsVisible: false }
+      timeScale: {
+        borderColor: 'rgba(148,163,184,0.2)',
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: (unixSec) => wibTickFmt.format(new Date(unixSec * 1000)).replace(',', '')
+      }
     });
 
     const candleSeries = chart.addCandlestickSeries({
@@ -1326,7 +1345,7 @@
       const t = String(title || '').toLowerCase();
       if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
       if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
-      if (/federal funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
+      if (/federal funds|fed funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
       return 'MAKRO';
     }
 
@@ -1649,6 +1668,18 @@
       }
     }
 
+    function findCandleIndexForEvent(candles, evTime) {
+      if (!candles || !candles.length) return -1;
+      for (let i = candles.length - 1; i >= 0; i--) {
+        const cTime = candles[i].time;
+        if (cTime <= evTime) {
+          if (evTime - cTime < 14400) return i;
+          return Math.min(candles.length - 1, i + 1);
+        }
+      }
+      return 0;
+    }
+
     function jumpToEventIndex(idx) {
       const ev = allEvents[idx];
       if (!ev || !allCandles.length) {
@@ -1657,7 +1688,7 @@
       }
       stopPlayback();
       stopLiveMode();
-      let foundBar = allCandles.findIndex((c) => c.time >= ev.time);
+      let foundBar = findCandleIndexForEvent(allCandles, ev.time);
       if (foundBar < 0) foundBar = allCandles.length - 1;
       currentIndex = Math.max(3, foundBar - 3);
       stateHistoryStack = [];
@@ -1974,14 +2005,14 @@
       const visible = allCandles.slice(0, currentIndex + 1);
       if (!visible.length) { layer.innerHTML = ''; return; }
 
-      const maxTime = visible[visible.length - 1].time;
-      const revealed = allEvents.filter((e) => e.time <= maxTime + 14400);
+      const maxTime = visible[visible.length - 1].time + 14400;
+      const revealed = allEvents.filter((e) => e.time < maxTime);
       if (!revealed.length) { layer.innerHTML = ''; return; }
 
-      // Kelompokkan berita ke candle H4 terdekat agar pin bendera AS sejajar persis di bawah candle
+      // Kelompokkan berita ke candle H4 pemilik rentang waktu rilis [c.time, c.time + 14400)
       const buckets = new Map();
       for (const ev of revealed) {
-        let barIdx = visible.findIndex((c) => c.time >= ev.time);
+        let barIdx = findCandleIndexForEvent(visible, ev.time);
         if (barIdx < 0) barIdx = visible.length - 1;
         const barTime = visible[barIdx].time;
         if (!buckets.has(barTime)) buckets.set(barTime, []);
@@ -2027,14 +2058,19 @@
         candleSeries.setData(visible);
       }
 
-      const revealedEvents = allEvents.filter((e) => e.time <= currentCandle.time);
-      const markers = revealedEvents.slice(-30).map((e) => ({
-        time: e.time,
-        position: 'aboveBar',
-        color: '#f59e0b',
-        shape: 'arrowDown',
-        text: `${e.category} (${e.actual})`
-      }));
+      const candleEndLimit = currentCandle.time + 14400;
+      const revealedEvents = allEvents.filter((e) => e.time < candleEndLimit);
+      const markers = revealedEvents.slice(-30).map((e) => {
+        const bIdx = findCandleIndexForEvent(visible, e.time);
+        const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
+        return {
+          time: snapTime,
+          position: 'aboveBar',
+          color: '#f59e0b',
+          shape: 'arrowDown',
+          text: `${e.category} (${e.actual})`
+        };
+      });
       candleSeries.setMarkers(markers);
 
       if (!isLiveMode) {
@@ -2043,7 +2079,7 @@
         document.getElementById('simPrice').textContent = `XAUUSD: ${currentCandle.close.toFixed(2)}`;
       }
 
-      const activeNews = revealedEvents.filter((e) => currentCandle.time - e.time >= 0 && currentCandle.time - e.time < 14400);
+      const activeNews = revealedEvents.filter((e) => e.time >= currentCandle.time && e.time < candleEndLimit);
       const alertBox = document.getElementById('newsAlertBox');
       if (activeNews.length) {
         const ev = activeNews[activeNews.length - 1];

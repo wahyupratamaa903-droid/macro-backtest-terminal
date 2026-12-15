@@ -18,7 +18,7 @@ function mapCategory(code, title) {
   const t = String(title || '').toLowerCase();
   if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
   if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
-  if (/federal funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
+  if (/federal funds|fed funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
   return null;
 }
 
