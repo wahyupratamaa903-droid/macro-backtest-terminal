@@ -1,9 +1,5 @@
-import fs from 'fs';
-import path from 'path';
 import { createRequire } from 'module';
-
 const require = createRequire(import.meta.url);
-const CANDIDATE_FILES = ["api/_data/ff-verified-2007-2025.js","api/_data/ff-verified-2007-2025.json","api/history.js","js/modules/news-archive.js","scripts/news-lock.json"];
 
 const MONTHS_MAP = {
   jan: 0, januari: 0, january: 0,
@@ -33,7 +29,7 @@ function parseTimeParts(rawTime) {
 }
 
 function parseTimestampSec(ev, fallbackDateKey = '') {
-  const raw = ev.timestamp ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.iso ?? ev.datetime;
+  const raw = ev.timestamp ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.iso ?? ev.datetime ?? ev.ts;
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 1e8) {
     return raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
   }
@@ -55,7 +51,7 @@ function parseTimestampSec(ev, fallbackDateKey = '') {
     return Math.floor((Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), hh, mm) - tzOffsetMs) / 1000);
   }
 
-  const mdyNum = dateStr.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  const mdyNum = dateStr.match(/(\d{1,2})[-/.](d{1,2})[-/.](\d{4})/);
   if (mdyNum) {
     const a = Number(mdyNum[1]);
     const b = Number(mdyNum[2]);
@@ -87,8 +83,8 @@ function parseTimestampSec(ev, fallbackDateKey = '') {
 
 function classifyMacroCategory(title) {
   const t = String(title || '').toLowerCase();
-  if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
-  if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
+  if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls|tenaga kerja/.test(t)) return 'NFP';
+  if (/\bcpi\b|consumer price|inflasi|indeks harga konsumen/.test(t)) return 'CPI';
   if (/federal funds|fomc|interest rate|suku bunga|fed rate|monetary policy|keterangan pers fed/.test(t)) return 'SUKU BUNGA';
   return null;
 }
@@ -123,35 +119,26 @@ function flattenRecords(input, out = [], inheritedKey = '', depth = 0) {
   return out;
 }
 
-async function loadAllSources() {
-  const combined = [];
-  for (const rel of CANDIDATE_FILES) {
-    const abs = path.join(process.cwd(), rel);
-    if (!fs.existsSync(abs)) continue;
-    try {
-      if (abs.endsWith('.json')) {
-        combined.push(JSON.parse(fs.readFileSync(abs, 'utf8')));
-      } else {
-        const mod = require(abs);
-        combined.push(mod.default || mod);
-      }
-    } catch (_) {}
-  }
-  return combined;
-}
-
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
 
   try {
-    const sources = await loadAllSources();
+    const sources = [];
+    const loadedFiles = [];
+    const loadErrors = [];
+  try { const m0 = require("./_data/ff-verified-2007-2025.js"); sources.push(m0.default || m0); loadedFiles.push("./_data/ff-verified-2007-2025.js"); } catch (e) { loadErrors.push("./_data/ff-verified-2007-2025.js" + ': ' + e.message); }
+  try { const m1 = require("./_data/ff-verified-2007-2025.json"); sources.push(m1.default || m1); loadedFiles.push("./_data/ff-verified-2007-2025.json"); } catch (e) { loadErrors.push("./_data/ff-verified-2007-2025.json" + ': ' + e.message); }
+  try { const m2 = require("./history.js"); sources.push(m2.default || m2); loadedFiles.push("./history.js"); } catch (e) { loadErrors.push("./history.js" + ': ' + e.message); }
+  try { const m3 = require("../js/modules/news-archive.js"); sources.push(m3.default || m3); loadedFiles.push("../js/modules/news-archive.js"); } catch (e) { loadErrors.push("../js/modules/news-archive.js" + ': ' + e.message); }
+  try { const m4 = require("../scripts/news-lock.json"); sources.push(m4.default || m4); loadedFiles.push("../scripts/news-lock.json"); } catch (e) { loadErrors.push("../scripts/news-lock.json" + ': ' + e.message); }
+
     const records = flattenRecords(sources);
     const dedup = new Map();
 
     for (const ev of records) {
       const currency = String(ev.currency || ev.country || 'USD').toUpperCase();
-      if (currency && currency !== 'USD' && currency !== 'US' && currency !== 'UNITED STATES' && currency !== 'AMERIKA SERIKAT') continue;
+      if (currency && !['USD', 'US', 'USA', 'UNITED STATES', 'AMERIKA SERIKAT'].includes(currency)) continue;
 
       const title = ev.indicator ?? ev.event ?? ev.title ?? ev.newsName ?? ev.news ?? ev.name;
       const category = classifyMacroCategory(title);
@@ -186,7 +173,8 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      scannedFiles: CANDIDATE_FILES,
+      loadedFiles,
+      loadErrors,
       rawCount: records.length,
       count: events.length,
       events
