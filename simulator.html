@@ -65,7 +65,6 @@
     .pill-link:hover { color: var(--text); border-color: var(--cyan); }
     .wrap { max-width: 1180px; margin: 0 auto; padding: 12px; display: grid; gap: 12px; }
 
-    /* Top Control Strip */
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
@@ -117,7 +116,6 @@
     .btn-buy { background: linear-gradient(135deg, #10b981, #059669); color: #04130d; border: none; font-size: 13px; padding: 11px; }
     .btn-sell { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; border: none; font-size: 13px; padding: 11px; }
 
-    /* Status & News Banner */
     .clock-bar {
       display: flex;
       flex-wrap: wrap;
@@ -151,7 +149,6 @@
       color: #fde68a;
     }
 
-    /* Chart Container */
     #replayChart {
       width: 100%;
       height: 390px;
@@ -163,7 +160,6 @@
       #replayChart { height: 470px; }
     }
 
-    /* Replay Bar */
     .replay-controls {
       display: flex;
       flex-wrap: wrap;
@@ -176,7 +172,6 @@
     }
     .replay-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
-    /* Order & Account Panel */
     .workspace-split {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -212,7 +207,6 @@
       gap: 8px;
     }
 
-    /* Open Positions */
     .pos-item {
       background: var(--bg-sub);
       border: 1px solid var(--border);
@@ -227,7 +221,6 @@
       font-size: 12px;
     }
 
-    /* Myfxbook Analytics */
     .metrics-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -243,7 +236,6 @@
       display: block;
     }
 
-    /* Table */
     .tbl-wrap { overflow-x: auto; margin-top: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
     th, td {
@@ -284,7 +276,6 @@
   </header>
 
   <div class="wrap">
-    <!-- 1. Periode & Macro Event Jump -->
     <div class="card">
       <div class="setup-grid">
         <div>
@@ -309,7 +300,6 @@
       </div>
     </div>
 
-    <!-- 2. Main Chart & Replay Controls -->
     <div class="card">
       <div class="clock-bar mono">
         <div>
@@ -346,9 +336,7 @@
       </div>
     </div>
 
-    <!-- 3. Eksekusi Order & Analitik Myfxbook -->
     <div class="workspace-split">
-      <!-- Left: Order Ticket & Open Positions -->
       <div class="card">
         <div style="font-size:12px;font-weight:800;color:var(--gold);margin-bottom:8px;">⚡ EKSEKUSI ORDER SIMULASI (1:2 RR DEFAULT)</div>
         <div class="acct-strip mono">
@@ -396,7 +384,6 @@
         </div>
       </div>
 
-      <!-- Right: Myfxbook Performance Analytics -->
       <div class="card">
         <div style="font-size:12px;font-weight:800;color:var(--cyan);margin-bottom:8px;">📊 ANALITIK PERFORMA ALA MYFXBOOK</div>
         <div class="metrics-grid mono">
@@ -430,7 +417,6 @@
       </div>
     </div>
 
-    <!-- 4. Closed Trades History -->
     <div class="card">
       <div style="font-size:12px;font-weight:800;color:var(--gold);margin-bottom:4px;">📜 JURNAL TRANSAKSI TERTUTUP</div>
       <div class="tbl-wrap">
@@ -458,8 +444,8 @@
 
   <script>
     const INITIAL_BALANCE = 10000;
-    const PIP_SIZE = 0.1; // XAUUSD: 1 pip = $0.10 (200 pips = $20.00, 400 pips = $40.00)
-    const PIP_VALUE_PER_LOT = 10; // 1.00 lot XAUUSD = $10 per pip ($100 per $1 move)
+    const PIP_SIZE = 0.1;
+    const PIP_VALUE_PER_LOT = 10;
 
     let allCandles = [];
     let allEvents = [];
@@ -502,13 +488,99 @@
       if (isError) { t.style.background = '#ef4444'; t.style.color = '#fff'; }
       t.textContent = msg;
       document.body.appendChild(t);
-      setTimeout(() => t.remove(), 2800);
+      setTimeout(() => t.remove(), 3000);
     }
 
     function toUnixSec(val) {
-      if (typeof val === 'number') return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
-      const parsed = Date.parse(String(val));
-      return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+      if (val == null) return 0;
+      if (typeof val === 'number') {
+        return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+      }
+      if (typeof val === 'object' && val.year && val.month && val.day) {
+        return Math.floor(Date.UTC(val.year, val.month - 1, val.day) / 1000);
+      }
+      const s = String(val).trim();
+      if (/^\d+$/.test(s)) {
+        const n = Number(s);
+        return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+      }
+      const normalized = s.includes('T') ? s : s.replace(' ', 'T');
+      const withTz = /([+-]\d{2}:?\d{2}|Z)$/i.test(normalized) ? normalized : `${normalized}Z`;
+      const parsed = Date.parse(withTz);
+      if (Number.isFinite(parsed)) return Math.floor(parsed / 1000);
+      const fallback = Date.parse(s);
+      return Number.isFinite(fallback) ? Math.floor(fallback / 1000) : 0;
+    }
+
+    function normalizeCandle(c) {
+      if (Array.isArray(c) && c.length >= 5) {
+        const t = toUnixSec(c[0]);
+        return t ? { time: t, open: +c[1], high: +c[2], low: +c[3], close: +c[4] } : null;
+      }
+      if (!c || typeof c !== 'object') return null;
+      const t = toUnixSec(c.time ?? c.timestamp ?? c.t ?? c.date ?? c.openTime ?? c.datetime);
+      const open = Number(c.open ?? c.o);
+      const high = Number(c.high ?? c.h);
+      const low = Number(c.low ?? c.l);
+      const close = Number(c.close ?? c.c);
+      if (!t || !Number.isFinite(open) || !Number.isFinite(close)) return null;
+      return { time: t, open, high, low, close };
+    }
+
+    function normalizeEvent(ev, idx) {
+      if (!ev || typeof ev !== 'object') return null;
+      const t = toUnixSec(
+        ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.time ?? ev.timestamp ?? ev.date ?? ev.datetime
+      );
+      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.name ?? ev.title;
+      if (!t || !title) return null;
+      return {
+        id: idx + 1,
+        time: t,
+        title: String(title),
+        actual: ev.actualStr ?? ev.actual ?? '-',
+        forecast: ev.forecastStr ?? ev.forecast ?? '-',
+        previous: ev.previousStr ?? ev.previous ?? '-',
+        signal: ev.direction ?? ev.side ?? ev.signal ?? ''
+      };
+    }
+
+    function collectArraysFromPayload(root) {
+      let bestCandles = [];
+      let bestEvents = [];
+      const seen = new Set();
+
+      function walk(node, depth) {
+        if (!node || typeof node !== 'object' || depth > 4 || seen.has(node)) return;
+        seen.add(node);
+
+        if (Array.isArray(node) && node.length > 0) {
+          const sample = node[0];
+          if (Array.isArray(sample) && sample.length >= 5 && normalizeCandle(sample)) {
+            if (node.length > bestCandles.length) bestCandles = node;
+          } else if (sample && typeof sample === 'object') {
+            if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
+              if (node.length > bestCandles.length) bestCandles = node;
+            }
+            if (
+              'actual' in sample || 'actualStr' in sample ||
+              'forecast' in sample || 'indicator' in sample ||
+              'newsTime' in sample || 'releaseTime' in sample ||
+              'event' in sample
+            ) {
+              if (node.length > bestEvents.length) bestEvents = node;
+            }
+          }
+          return;
+        }
+
+        for (const key of Object.keys(node)) {
+          walk(node[key], depth + 1);
+        }
+      }
+
+      walk(root, 0);
+      return { rawCandles: bestCandles, rawEvents: bestEvents };
     }
 
     function formatWib(unixSec) {
@@ -518,7 +590,7 @@
         year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit'
       }).format(d);
-      return parts.replace(' ', ' ') + ' WIB';
+      return parts + ' WIB';
     }
 
     function getMarketSessionWib(unixSec) {
@@ -587,47 +659,72 @@
 
     async function loadMarketData() {
       const [sy, ey] = document.getElementById('periodSelect').value.split('-');
-      document.getElementById('simClock').textContent = 'Mengunduh candle XAUUSD H4...';
-      try {
-        const res = await fetch(`/api/xau-strategy?startYear=${sy}&endYear=${ey}`);
-        const data = await res.json();
+      const clockEl = document.getElementById('simClock');
+      clockEl.textContent = 'Mengunduh candle XAUUSD H4...';
 
-        const rawCandles = data.candles || data.ohlc || data.bars || [];
-        const map = new Map();
-        for (const c of rawCandles) {
-          const t = toUnixSec(c.time ?? c.timestamp ?? c.date);
-          if (!t) continue;
-          map.set(t, {
-            time: t,
-            open: Number(c.open),
-            high: Number(c.high),
-            low: Number(c.low),
-            close: Number(c.close)
-          });
+      const candidateUrls = [
+        `/api/xau-strategy?from=${sy}-01-01&to=${ey}-12-31`,
+        `/api/xau-strategy?start=${sy}-01-01&end=${ey}-12-31`,
+        `/api/xau-strategy?startYear=${sy}&endYear=${ey}`,
+        `/api/xau-strategy?from=${sy}&to=${ey}`,
+        `/api/xau-strategy`
+      ];
+
+      let lastError = '';
+      let matchedCandles = [];
+      let matchedEvents = [];
+
+      for (const url of candidateUrls) {
+        try {
+          const res = await fetch(url);
+          const data = await res.json();
+          if (!res.ok || data?.ok === false) {
+            lastError = data?.error || `HTTP ${res.status}`;
+            continue;
+          }
+          const { rawCandles, rawEvents } = collectArraysFromPayload(data);
+          const map = new Map();
+          for (const item of rawCandles) {
+            const norm = normalizeCandle(item);
+            if (norm) map.set(norm.time, norm);
+          }
+          const sortedCandles = Array.from(map.values()).sort((a, b) => a.time - b.time);
+          if (sortedCandles.length > 0) {
+            matchedCandles = sortedCandles;
+            matchedEvents = rawEvents
+              .map(normalizeEvent)
+              .filter(Boolean)
+              .sort((a, b) => a.time - b.time);
+            break;
+          }
+        } catch (err) {
+          lastError = err.message;
         }
-        allCandles = Array.from(map.values()).sort((a, b) => a.time - b.time);
-
-        const rawEvents = data.events || data.news || data.trades || [];
-        allEvents = rawEvents
-          .map((ev, idx) => ({
-            id: idx + 1,
-            time: toUnixSec(ev.time ?? ev.releaseTime ?? ev.timestamp ?? ev.date),
-            title: ev.indicator || ev.event || ev.title || 'USD Macro Release',
-            actual: ev.actual ?? '-',
-            forecast: ev.forecast ?? '-',
-            previous: ev.previous ?? '-',
-            signal: ev.direction || ev.signal || ''
-          }))
-          .filter((e) => e.time > 0)
-          .sort((a, b) => a.time - b.time);
-
-        populateEventJumpDropdown();
-        resetAccountState(false);
-        showToast(`Siap! ${allCandles.length} candle H4 & ${allEvents.length} rilis berita dimuat.`);
-      } catch (err) {
-        document.getElementById('simClock').textContent = 'Gagal memuat data';
-        showToast('Gagal memuat data pasar: ' + err.message, true);
       }
+
+      if (!matchedCandles.length) {
+        clockEl.textContent = `Data kosong (${lastError || 'cek format API'})`;
+        document.getElementById('eventJumpSelect').innerHTML =
+          '<option value="">Tidak ada data rilis pada rentang ini</option>';
+        showToast('Gagal memuat candle H4: ' + (lastError || 'respon kosong'), true);
+        return;
+      }
+
+      allCandles = matchedCandles;
+      allEvents = matchedEvents;
+
+      // Filter events within candle date range if unfiltered endpoint was used
+      const minT = allCandles[0].time - 86400;
+      const maxT = allCandles[allCandles.length - 1].time + 86400;
+      const scopedEvents = allEvents.filter((e) => e.time >= minT && e.time <= maxT);
+      if (scopedEvents.length > 0) {
+        allEvents = scopedEvents;
+      }
+
+      populateEventJumpDropdown();
+      resetAccountState(false);
+      setTimeout(() => chart.timeScale().fitContent(), 60);
+      showToast(`Siap! ${allCandles.length} candle H4 & ${allEvents.length} rilis berita dimuat.`);
     }
 
     function populateEventJumpDropdown() {
@@ -777,7 +874,6 @@
       const currentCandle = visible[visible.length - 1];
       candleSeries.setData(visible);
 
-      // Reveal ONLY past/current verified news markers (no future leakage)
       const revealedEvents = allEvents.filter((e) => e.time <= currentCandle.time);
       const markers = revealedEvents.slice(-30).map((e) => ({
         time: e.time,
@@ -788,13 +884,11 @@
       }));
       candleSeries.setMarkers(markers);
 
-      // Clock & session
       document.getElementById('simClock').textContent = formatWib(currentCandle.time);
       document.getElementById('simPrice').textContent = `XAUUSD: ${currentCandle.close.toFixed(2)}`;
       document.getElementById('sessionBadge').textContent = getMarketSessionWib(currentCandle.time);
       document.getElementById('barCounter').textContent = `${currentIndex + 1} / ${allCandles.length}`;
 
-      // Show news alert if an event occurred within the current H4 candle window (4 hours = 14400s)
       const activeNews = revealedEvents.filter((e) => currentCandle.time - e.time >= 0 && currentCandle.time - e.time < 14400);
       const alertBox = document.getElementById('newsAlertBox');
       if (activeNews.length) {
@@ -805,7 +899,6 @@
         alertBox.style.display = 'none';
       }
 
-      // Floating PnL & Equity
       let floatingUsd = 0;
       const openListEl = document.getElementById('openPositionsList');
       if (!openPositions.length) {
