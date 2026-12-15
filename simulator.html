@@ -37,28 +37,30 @@
       background: rgba(6, 10, 18, 0.94);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
-      padding: 8px 12px;
+      padding: 8px 10px;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
     }
     .brand {
       font-weight: 800;
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--gold);
       white-space: nowrap;
     }
-    .nav-pills { display: flex; gap: 6px; }
+    .nav-pills { display: flex; gap: 5px; }
     .pill-link {
       text-decoration: none;
       color: var(--muted);
       background: var(--bg-card);
       border: 1px solid var(--border);
-      padding: 5px 9px;
+      padding: 5px 8px;
       border-radius: 8px;
       font-size: 11px;
       font-weight: 700;
+      white-space: nowrap;
     }
     .pill-link:hover { color: var(--text); border-color: var(--cyan); }
     .wrap { max-width: 1180px; margin: 0 auto; padding: 10px; display: grid; gap: 10px; }
@@ -97,7 +99,6 @@
       font-size: 12px;
     }
 
-    /* Date Range Trigger Box */
     .range-trigger {
       width: 100%;
       background: var(--bg-main);
@@ -114,7 +115,7 @@
     }
     .range-trigger:hover { border-color: var(--gold); }
 
-    /* Dual-Calendar Range Picker Modal (Matching Reference Screenshot) */
+    /* Dual-Calendar Range Picker Modal */
     .cal-backdrop {
       position: fixed;
       inset: 0;
@@ -187,10 +188,7 @@
       cursor: pointer;
     }
     .cal-nav-btn:hover { background: #e2e8f0; }
-    .cal-selects {
-      display: flex;
-      gap: 4px;
-    }
+    .cal-selects { display: flex; gap: 4px; }
     .cal-selects select {
       background: #ffffff;
       color: #0f172a;
@@ -285,7 +283,6 @@
       cursor: pointer;
     }
 
-    /* Macro Events Strip for Selected Period */
     .macro-strip {
       margin-top: 8px;
       padding-top: 8px;
@@ -384,11 +381,12 @@
     .session-tag {
       padding: 3px 8px;
       border-radius: 999px;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
       background: rgba(16, 185, 129, 0.14);
       color: var(--green);
       border: 1px solid rgba(16, 185, 129, 0.35);
+      white-space: nowrap;
     }
     .news-alert {
       display: none;
@@ -530,7 +528,7 @@
 </head>
 <body>
   <header>
-    <div class="brand mono">⚡ XAUUSD REAL-TIME &amp; REPLAY PRO</div>
+    <div class="brand mono">⚡ XAUUSD REPLAY PRO</div>
     <div class="nav-pills">
       <a href="./index.html" class="pill-link">🏠 Beranda</a>
       <a href="./xau-strategy.html" class="pill-link">📊 Backtest H4</a>
@@ -552,7 +550,6 @@
       </div>
 
       <div class="cal-grids">
-        <!-- Left Calendar -->
         <div>
           <div class="cal-pane-header">
             <button type="button" class="cal-nav-btn" id="leftPrevBtn">&lt;</button>
@@ -568,7 +565,6 @@
           <div class="cal-days" id="leftDaysGrid"></div>
         </div>
 
-        <!-- Right Calendar -->
         <div>
           <div class="cal-pane-header">
             <button type="button" class="cal-nav-btn" id="rightPrevBtn">&lt;</button>
@@ -586,7 +582,7 @@
       </div>
 
       <div class="cal-footer">
-        <span class="cal-range-text mono" id="calPreviewText">01/01/2022 - 31/12/2022</span>
+        <span class="cal-range-text mono" id="calPreviewText">01/01/2024 - 15/12/2026</span>
         <div style="display:flex;gap:8px;">
           <button type="button" class="cal-btn-cancel" id="calCancelBtn">Batalkan</button>
           <button type="button" class="cal-btn-apply" id="calApplyBtn">Terapkan</button>
@@ -619,10 +615,9 @@
         </div>
       </div>
 
-      <!-- Auto-populated NFP / CPI / Rate Releases Strip for Selected Period -->
       <div class="macro-strip">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-          <span style="font-size:10px;font-weight:700;color:var(--muted);" id="macroCountLabel">📰 RILIS BERITA MAKRO PADA RENTANG TERPILIH (KETUK UNTUK LOMPAT PRA-RILIS):</span>
+          <span style="font-size:10px;font-weight:700;color:var(--muted);" id="macroCountLabel">📰 RILIS BERITA MAKRO PADA RENTANG TERPILIH:</span>
         </div>
         <div class="macro-pills mono" id="macroPillsContainer"></div>
       </div>
@@ -826,16 +821,15 @@
     let closedTrades = [];
     let nextOrderId = 1;
 
-    // Date Range Picker State (Default: 2024-01-01 to Today 2026-12-15)
     const TODAY_ISO = '2026-12-15';
     let appliedStartIso = '2024-01-01';
     let appliedEndIso = TODAY_ISO;
 
     let tempStartIso = appliedStartIso;
     let tempEndIso = appliedEndIso;
-    let pickStep = 0; // 0 = next click sets start, 1 = next click sets end
+    let pickStep = 0;
     let leftViewYear = 2024;
-    let leftViewMonth = 0; // 0-indexed
+    let leftViewMonth = 0;
     let rightViewYear = 2026;
     let rightViewMonth = 11;
 
@@ -1124,7 +1118,6 @@
         }
       } catch (_) {}
 
-      // Fallback to Neon PostgreSQL if localStorage was cleared
       if (!restored) {
         try {
           const res = await fetch('/api/db-journal');
@@ -1157,10 +1150,13 @@
       }
     }
 
-    // --- Time & Candle/News Normalization ---
+    // --- Recursive Payload Collector & Normalization ---
     function toUnixSec(val) {
       if (val == null) return 0;
       if (typeof val === 'number') return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+      if (typeof val === 'object' && val.year && val.month && val.day) {
+        return Math.floor(Date.UTC(val.year, val.month - 1, val.day) / 1000);
+      }
       const s = String(val).trim();
       if (!s || /^\d{1,2}:\d{2}$/.test(s)) return 0;
       if (/^\d+$/.test(s)) {
@@ -1186,6 +1182,71 @@
       const close = Number(c.close ?? c.c);
       if (!t || !Number.isFinite(open) || !Number.isFinite(close)) return null;
       return { time: t, open, high, low, close };
+    }
+
+    function classifyMacroClient(title) {
+      const t = String(title || '').toLowerCase();
+      if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
+      if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
+      if (/federal funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
+      return 'MAKRO';
+    }
+
+    function normalizeEventClient(ev) {
+      if (!ev || typeof ev !== 'object') return null;
+      let t = toUnixSec(ev.time ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.timestamp ?? ev.datetime);
+      if (!t && ev.date) {
+        const d = String(ev.date).slice(0, 10);
+        const tm = String(ev.timeWib || ev.time || '20:30').match(/(\d{1,2}):(\d{2})/);
+        const hhmm = tm ? `${tm[1].padStart(2, '0')}:${tm[2]}` : '20:30';
+        const p = Date.parse(`${d}T${hhmm}:00+07:00`);
+        if (Number.isFinite(p)) t = Math.floor(p / 1000);
+      }
+      const title = ev.title ?? ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name;
+      if (!t || !title) return null;
+      return {
+        time: t,
+        category: ev.category || classifyMacroClient(title),
+        title: String(title).trim(),
+        actual: ev.actualStr ?? ev.actual ?? '-',
+        forecast: ev.forecastStr ?? ev.forecast ?? '-',
+        previous: ev.previousStr ?? ev.previous ?? '-'
+      };
+    }
+
+    function collectArraysFromPayload(root) {
+      let bestCandles = [];
+      const eventLists = [];
+      const seen = new Set();
+
+      function walk(node, depth) {
+        if (!node || typeof node !== 'object' || depth > 5 || seen.has(node)) return;
+        seen.add(node);
+
+        if (Array.isArray(node) && node.length > 0) {
+          const sample = node[0];
+          if (Array.isArray(sample) && sample.length >= 5 && normalizeCandle(sample)) {
+            if (node.length > bestCandles.length) bestCandles = node;
+          } else if (sample && typeof sample === 'object') {
+            if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
+              if (node.length > bestCandles.length) bestCandles = node;
+            } else if (
+              'indicator' in sample || 'event' in sample || 'title' in sample ||
+              'newsName' in sample || 'actual' in sample || 'actualStr' in sample || 'newsTime' in sample
+            ) {
+              eventLists.push(node);
+            }
+          }
+          return;
+        }
+
+        for (const key of Object.keys(node)) {
+          walk(node[key], depth + 1);
+        }
+      }
+
+      walk(root, 0);
+      return { rawCandles: bestCandles, rawEvents: eventLists.flat() };
     }
 
     function formatWib(unixSec) {
@@ -1287,12 +1348,16 @@
     }
 
     function applySelectedDateRange(jumpToStart = true) {
-      if (!rawArchiveCandles.length) return;
       stopPlayback();
       stopLiveMode();
 
       const startSec = Math.floor(Date.parse(`${appliedStartIso}T00:00:00Z`) / 1000);
       const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59Z`) / 1000);
+
+      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec - 86400 && e.time <= endSec + 86400);
+      populateMacroEventsUI();
+
+      if (!rawArchiveCandles.length) return;
 
       const filtered = rawArchiveCandles.filter((c) => c.time >= startSec && c.time <= endSec);
       if (!filtered.length) {
@@ -1301,10 +1366,6 @@
       }
 
       allCandles = filtered;
-      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec - 86400 && e.time <= endSec + 86400);
-
-      populateMacroEventsUI();
-
       openPositions.forEach(clearPriceLines);
       openPositions = [];
       stateHistoryStack = [];
@@ -1320,7 +1381,7 @@
       const pillsBox = document.getElementById('macroPillsContainer');
       const countLbl = document.getElementById('macroCountLabel');
 
-      countLbl.textContent = `📰 RILIS BERITA MAKRO TERVERIFIKASI PADA RENTANG INI (${allEvents.length} EVENT):`;
+      countLbl.textContent = `📰 RILIS BERITA MAKRO TERVERIFIKASI (${allEvents.length} EVENT):`;
 
       if (!allEvents.length) {
         sel.innerHTML = '<option value="">Tidak ada jadwal NFP/CPI/Suku Bunga pada rentang ini</option>';
@@ -1353,15 +1414,19 @@
       clockEl.textContent = 'Mengunduh data asli Dukascopy & Arsip Berita...';
 
       try {
-        const [stratRes, newsRes] = await Promise.allSettled([
+        const [stratRes, newsRes, histRes] = await Promise.allSettled([
           fetch('/api/xau-strategy?startYear=2020&endYear=2026'),
-          fetch('/api/replay-news')
+          fetch('/api/replay-news'),
+          fetch('/api/history')
         ]);
 
         const stratJson = stratRes.status === 'fulfilled' && stratRes.value.ok ? await stratRes.value.json() : {};
         const newsJson = newsRes.status === 'fulfilled' && newsRes.value.ok ? await newsRes.value.json() : {};
+        const histJson = histRes.status === 'fulfilled' && histRes.value.ok ? await histRes.value.json() : {};
 
-        const rawCandles = stratJson.candles || stratJson.ohlc || stratJson.bars || [];
+        const { rawCandles, rawEvents: stratEvents } = collectArraysFromPayload(stratJson);
+        const { rawEvents: histEvents } = collectArraysFromPayload(histJson);
+
         const cMap = new Map();
         for (const item of rawCandles) {
           const norm = normalizeCandle(item);
@@ -1369,15 +1434,26 @@
         }
         rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
 
-        const verifiedEvents = Array.isArray(newsJson.events) ? newsJson.events : [];
-        rawArchiveEvents = verifiedEvents.sort((a, b) => a.time - b.time);
+        const eMap = new Map();
+        const combinedEvents = [
+          ...(Array.isArray(newsJson.events) ? newsJson.events : []),
+          ...stratEvents,
+          ...histEvents,
+          ...(Array.isArray(histJson) ? histJson : [])
+        ];
+        for (const rawEv of combinedEvents) {
+          const norm = normalizeEventClient(rawEv);
+          if (norm) eMap.set(`${norm.time}-${norm.category}`, norm);
+        }
+        rawArchiveEvents = Array.from(eMap.values()).sort((a, b) => a.time - b.time);
+
+        applySelectedDateRange(true);
 
         if (!rawArchiveCandles.length) {
           clockEl.textContent = 'Data OHLC kosong';
           return;
         }
 
-        applySelectedDateRange(true);
         showToast(`Siap! ${allCandles.length} candle H4 & ${allEvents.length} berita makro dimuat.`);
       } catch (err) {
         clockEl.textContent = 'Gagal memuat data: ' + err.message;
@@ -1410,7 +1486,6 @@
       jumpToEventIndex(nextIdx >= 0 ? nextIdx : 0);
     }
 
-    // Non-overlapping Live Engine
     async function runLiveCycle(mySeq) {
       if (!isLiveMode || mySeq !== liveSeq) return;
       const nowSec = Math.floor(Date.now() / 1000);

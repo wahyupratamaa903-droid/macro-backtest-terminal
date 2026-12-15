@@ -1,11 +1,19 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 
-const ID_MONTHS = {
-  jan: 0, januari: 0, feb: 1, februari: 1, mar: 2, maret: 2,
-  apr: 3, april: 3, mei: 4, may: 4, jun: 5, juni: 5,
-  jul: 6, juli: 6, agu: 7, agustus: 7, aug: 7, sep: 8, september: 8,
-  okt: 9, oktober: 9, oct: 9, nov: 10, november: 10, des: 11, desember: 11, dec: 11
+const MONTHS_MAP = {
+  jan: 0, januari: 0, january: 0,
+  feb: 1, februari: 1, february: 1,
+  mar: 2, maret: 2, march: 2,
+  apr: 3, april: 3,
+  mei: 4, may: 4,
+  jun: 5, juni: 5, june: 5,
+  jul: 6, juli: 6, july: 6,
+  agu: 7, agustus: 7, aug: 7, august: 7,
+  sep: 8, september: 8,
+  okt: 9, oktober: 9, oct: 9, october: 9,
+  nov: 10, november: 10,
+  des: 11, desember: 11, dec: 11, december: 11
 };
 
 function parseTimestampSec(ev) {
@@ -14,27 +22,43 @@ function parseTimestampSec(ev) {
     return raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
   }
   if (typeof raw === 'string' && raw.trim()) {
+    const num = Number(raw.trim());
+    if (Number.isFinite(num) && num > 1e8) {
+      return num > 1e11 ? Math.floor(num / 1000) : Math.floor(num);
+    }
     const p = Date.parse(raw.trim());
     if (Number.isFinite(p)) return Math.floor(p / 1000);
   }
 
-  const dateStr = String(ev.date || ev.releaseDate || ev.day || '').trim();
+  const dateStr = String(ev.date || ev.releaseDate || ev.day || ev.time || '').trim();
   const timeMatch = String(ev.timeWib || ev.time || ev.wib || ev.hour || '20:30').match(/(\d{1,2}):(\d{2})/);
   const hh = timeMatch ? Number(timeMatch[1]) : 20;
   const mm = timeMatch ? Number(timeMatch[2]) : 30;
 
-  if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
-    const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
-    return Math.floor((Date.UTC(y, m - 1, d, hh, mm) - 7 * 3600 * 1000) / 1000);
+  // YYYY-MM-DD
+  const isoMatch = dateStr.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    return Math.floor((Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]), hh, mm) - 7 * 3600 * 1000) / 1000);
   }
 
-  const dmyText = dateStr.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/);
+  // DD MMM YYYY (e.g. "07 Jan 2022" or "06 Des 2024")
+  const dmyText = dateStr.match(/(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})/);
   if (dmyText) {
-    const mon = ID_MONTHS[dmyText[2].toLowerCase()];
+    const mon = MONTHS_MAP[dmyText[2].toLowerCase()];
     if (mon !== undefined) {
       return Math.floor((Date.UTC(Number(dmyText[3]), mon, Number(dmyText[1]), hh, mm) - 7 * 3600 * 1000) / 1000);
     }
   }
+
+  // MMM DD, YYYY (e.g. "Jan 7, 2022")
+  const mdyText = dateStr.match(/([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})/);
+  if (mdyText) {
+    const mon = MONTHS_MAP[mdyText[1].toLowerCase()];
+    if (mon !== undefined) {
+      return Math.floor((Date.UTC(Number(mdyText[3]), mon, Number(mdyText[2]), hh, mm) - 7 * 3600 * 1000) / 1000);
+    }
+  }
+
   return 0;
 }
 
@@ -42,12 +66,12 @@ function classifyMacroCategory(title) {
   const t = String(title || '').toLowerCase();
   if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
   if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
-  if (/federal funds|fomc|interest rate|suku bunga|fed rate/.test(t)) return 'SUKU BUNGA';
+  if (/federal funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
   return null;
 }
 
 function flattenRecords(input, out = [], depth = 0) {
-  if (!input || depth > 4) return out;
+  if (!input || depth > 5) return out;
   if (Array.isArray(input)) {
     for (const item of input) {
       if (item && typeof item === 'object' && !Array.isArray(item)) out.push(item);
