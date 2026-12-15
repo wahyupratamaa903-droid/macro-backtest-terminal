@@ -1,9 +1,13 @@
-import fs from 'fs';
+import * as archiveMod from './_data/ff-verified-2007-2025.js';
 import { fetchForexFactoryEvents } from './_lib/forexfactory-archive.js';
 
-const VERIFIED_ARCHIVE = JSON.parse(
-  fs.readFileSync(new URL('./_data/ff-verified-2007-2025.json', import.meta.url), 'utf8')
-);
+function getVerifiedArchiveRows() {
+  if (Array.isArray(archiveMod.default)) return archiveMod.default;
+  for (const val of Object.values(archiveMod)) {
+    if (Array.isArray(val) && val.length > 0) return val;
+  }
+  return [];
+}
 
 function mapCategory(code, title) {
   const c = String(code || '').toUpperCase();
@@ -58,16 +62,15 @@ export default async function handler(req, res) {
 
   try {
     const dedup = new Map();
+    const baseRows = getVerifiedArchiveRows();
 
-    // 1. Seluruh 585 arsip terverifikasi (2007–2025)
-    for (const row of VERIFIED_ARCHIVE) {
+    for (const row of baseRows) {
       const norm = normalizeVerifiedRow(row);
       if (norm) {
         dedup.set(`${norm.time}-${norm.title.toLowerCase()}`, norm);
       }
     }
 
-    // 2. Tambahan rilis tahun 2026 dari forexfactory-archive.js bila tersedia
     try {
       const extra2026 = await fetchForexFactoryEvents({ startYear: 2026, endYear: 2026 });
       if (Array.isArray(extra2026)) {
@@ -89,6 +92,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
+      archiveTotal: baseRows.length,
       count: events.length,
       events
     });

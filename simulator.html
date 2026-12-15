@@ -1318,7 +1318,11 @@
       return { time: t, open, high, low, close };
     }
 
-    function classifyMacroClient(title) {
+    function classifyMacroClient(title, code = '') {
+      const c = String(code || '').toUpperCase();
+      if (c === 'NFP') return 'NFP';
+      if (c === 'CPI') return 'CPI';
+      if (c === 'RATE' || c === 'FOMC' || c === 'FED') return 'SUKU BUNGA';
       const t = String(title || '').toLowerCase();
       if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
       if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
@@ -1329,9 +1333,10 @@
     function normalizeEventClient(ev) {
       if (!ev || typeof ev !== 'object') return null;
       let t = toUnixSec(ev.time ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.timestamp ?? ev.datetime);
-      if (!t && ev.date) {
-        const d = String(ev.date).slice(0, 10);
-        const tm = String(ev.timeWib || ev.time || '20:30').match(/(\d{1,2}):(\d{2})/);
+      const rawDate = ev.dateISO ?? ev.date;
+      if (!t && rawDate) {
+        const d = String(rawDate).slice(0, 10);
+        const tm = String(ev.timeWIB || ev.timeWib || ev.time || '20:30').match(/(\d{1,2}):(\d{2})/);
         const hhmm = tm ? `${tm[1].padStart(2, '0')}:${tm[2]}` : '20:30';
         const p = Date.parse(`${d}T${hhmm}:00+07:00`);
         if (Number.isFinite(p)) t = Math.floor(p / 1000);
@@ -1342,7 +1347,7 @@
       const impact = rawImp.includes('LOW') ? 'LOW' : rawImp.includes('MED') ? 'MEDIUM' : 'HIGH';
       return {
         time: t,
-        category: ev.category || classifyMacroClient(title),
+        category: ev.category || classifyMacroClient(title, ev.code),
         impact,
         title: String(title).trim(),
         actual: ev.actualStr ?? ev.actual ?? '-',
@@ -1554,7 +1559,7 @@
 
       if (!filteredList.length) {
         sel.innerHTML = '<option value="">Tidak ada jadwal NFP/CPI/Suku Bunga pada rentang ini</option>';
-        pillsBox.innerHTML = '<div style="font-size:11px;color:var(--muted);white-space:normal;line-height:1.4;">Pilih rentang tahun/bulan lain untuk melihat rilis NFP, CPI, &amp; Suku Bunga.</div>';
+        pillsBox.innerHTML = '<div style="width:100%;font-size:11px;color:var(--muted);white-space:normal;line-height:1.4;">Pilih rentang tahun/bulan lain untuk melihat rilis NFP, CPI, &amp; Suku Bunga.</div>';
         return;
       }
 
