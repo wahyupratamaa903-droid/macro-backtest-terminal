@@ -749,60 +749,152 @@
     gap: 8px;
   }
   .share-readonly-banner.active { display: flex; }
+
+  /* Modal Buat Backtest (Gaya Myfxbook Dark) */
   .iso-modal-backdrop {
     position: fixed;
     inset: 0;
     z-index: 9998;
-    background: rgba(2, 6, 23, 0.78);
-    backdrop-filter: blur(3px);
+    background: rgba(10, 12, 16, 0.78);
+    backdrop-filter: blur(2px);
     display: none;
     align-items: center;
     justify-content: center;
     padding: 14px;
   }
   .iso-modal-backdrop.open { display: flex; }
-  .iso-modal-box {
+  .mfb-modal-box {
     width: 100%;
-    max-width: 390px;
-    background: #0f172a;
-    border: 1px solid #334155;
-    border-radius: 14px;
-    padding: 16px;
-    color: #f8fafc;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+    max-width: 410px;
+    background: #23262d;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    color: #e2e8f0;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+    overflow: hidden;
+    font-family: inherit;
   }
-  .iso-field { margin-bottom: 10px; }
-  .iso-field label {
+  .mfb-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .mfb-modal-title {
+    font-size: 16px;
+    font-weight: 500;
+    color: #e2e8f0;
+    margin: 0;
+  }
+  .mfb-close-x {
+    background: transparent;
+    border: none;
+    color: #6b7280;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px;
+  }
+  .mfb-close-x:hover { color: #e2e8f0; }
+  .mfb-modal-body {
+    padding: 18px 20px 8px 20px;
+  }
+  .mfb-field {
+    margin-bottom: 16px;
+  }
+  .mfb-field label {
     display: block;
-    font-size: 11px;
-    font-weight: 700;
-    color: #94a3b8;
-    margin-bottom: 4px;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #d1d5db;
+    margin-bottom: 7px;
   }
-  .iso-field input, .iso-field textarea {
+  .mfb-req {
+    color: #ef4444;
+    margin-left: 2px;
+  }
+  .mfb-input, .mfb-select {
     width: 100%;
     box-sizing: border-box;
-    background: #060a12;
-    border: 1px solid #334155;
-    color: #f8fafc;
-    border-radius: 8px;
-    padding: 8px 10px;
-    font-size: 12.5px;
+    height: 42px;
+    background: #1b1e24;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #e5e7eb;
+    border-radius: 4px;
+    padding: 0 12px;
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color 0.15s ease;
   }
+  .mfb-input::placeholder { color: #6b7280; }
+  .mfb-input:focus, .mfb-select:focus {
+    border-color: #f59e0b;
+  }
+  .mfb-input.invalid {
+    border-color: #ef4444;
+  }
+  .mfb-select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 34px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='%239ca3af'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
+  }
+  .mfb-custom-row {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .mfb-custom-row.show { display: grid; }
+  .mfb-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 14px 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: #23262d;
+  }
+  .mfb-btn-cancel {
+    background: #373b44;
+    color: #e5e7eb;
+    border: none;
+    border-radius: 4px;
+    padding: 9px 18px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .mfb-btn-cancel:hover { background: #434852; }
+  .mfb-btn-submit {
+    background: #f59e0b;
+    color: #ffffff;
+    border: none;
+    border-radius: 4px;
+    padding: 9px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mfb-btn-submit:hover { background: #d97706; }
+
   .share-report-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
-    margin: 10px 0;
+    margin: 10px 0 14px 0;
   }
   .share-stat-cell {
-    background: #060a12;
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 8px;
-    padding: 8px;
+    background: #1b1e24;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    padding: 8px 10px;
   }
-  .share-stat-cell span { display: block; font-size: 10px; color: #94a3b8; }
+  .share-stat-cell span { display: block; font-size: 10px; color: #9ca3af; }
   .share-stat-cell strong { font-size: 13px; color: #f8fafc; font-family: 'JetBrains Mono', monospace; }
 </style>
 </head>
@@ -892,11 +984,11 @@
           <div style="font-size:10px;font-weight:800;color:#f59e0b;letter-spacing:0.04em;margin-bottom:4px;">
             🗂️ ISOLASI SESI &amp; STRATEGI (SALDO &amp; JURNAL TERPISAH)
           </div>
-          <select id="strategySessionSelect" aria-label="Pilih Sesi Strategi"></select>
+          <select id="strategySessionSelect" aria-label="Pilih Sesi Backtest"></select>
         </div>
         <div class="session-btn-group">
-          <button type="button" class="s-btn s-btn-gold" id="newSessionBtn">+ Sesi Baru</button>
-          <button type="button" class="s-btn" id="editSessionBtn" title="Ubah Nama / Catatan Strategi">✏️ Edit</button>
+          <button type="button" class="s-btn s-btn-gold" id="newSessionBtn">+ Buat backtest</button>
+          <button type="button" class="s-btn" id="editSessionBtn" title="Edit Sesi">✏️ Edit</button>
           <button type="button" class="s-btn s-btn-share" id="shareSessionBtn">🔗 Bagikan</button>
           <button type="button" class="s-btn" id="deleteSessionBtn" title="Hapus Sesi Ini">🗑️</button>
         </div>
@@ -904,59 +996,99 @@
       <div class="session-meta-strip">
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
           <span class="chart-shield-tag">📊 Chart: Harga Masa Depan Tersembunyi</span>
-          <span id="sessionNoteDisplay" style="color:#cbd5e1;font-style:italic;"></span>
+          <span id="sessionNoteDisplay" style="color:#cbd5e1;"></span>
         </div>
         <div class="cloud-sync-tag" id="cloudSyncStatus">☁️ Tersimpan Otomatis</div>
       </div>
     </div>
 
-    <!-- Modal Buat / Edit Sesi -->
+    <!-- Modal Buat Backtest (Gaya Gambar 2) -->
     <div class="iso-modal-backdrop" id="sessionFormModal">
-      <div class="iso-modal-box">
-        <div style="font-size:14px;font-weight:800;color:#f59e0b;margin-bottom:10px;" id="sessionFormTitle">
-          ➕ Buat Sesi Strategi Terisolasi
+      <div class="mfb-modal-box">
+        <div class="mfb-modal-header">
+          <h3 class="mfb-modal-title" id="sessionFormTitle">Buat backtest</h3>
+          <button type="button" class="mfb-close-x" id="closeSessionFormX" aria-label="Tutup">✕</button>
         </div>
-        <div class="iso-field">
-          <label>Nama Sesi / Strategi</label>
-          <input type="text" id="sessionNameInput" placeholder="Contoh: Sesi 2 • CPI Breakout H4" />
+        <div class="mfb-modal-body">
+          <div class="mfb-field">
+            <label for="sessionNameInput">Nama backtest<span class="mfb-req">*</span></label>
+            <input type="text" class="mfb-input" id="sessionNameInput" placeholder="Masukkan Nama Backtest" />
+          </div>
+          <div class="mfb-field">
+            <label for="sessionRangePresetSelect">Rentang Tanggal<span class="mfb-req">*</span></label>
+            <select class="mfb-select" id="sessionRangePresetSelect">
+              <option value="3m">3 bulan</option>
+              <option value="6m">6 bulan</option>
+              <option value="1y" selected>1 tahun</option>
+              <option value="2y">2 tahun</option>
+              <option value="3y">3 tahun</option>
+              <option value="5y">5 tahun</option>
+              <option value="all">Semua data (2007 - 2026)</option>
+              <option value="custom">Kustom (Pilih tanggal)</option>
+            </select>
+            <div class="mfb-custom-row" id="customDateRangeRow">
+              <input type="date" class="mfb-input" id="sessionCustomStartInput" value="2020-01-01" />
+              <input type="date" class="mfb-input" id="sessionCustomEndInput" value="2020-12-31" />
+            </div>
+          </div>
+          <div class="mfb-field" id="sessionInitBalField">
+            <label for="sessionInitBalSelect">Saldo Awal<span class="mfb-req">*</span></label>
+            <select class="mfb-select" id="sessionInitBalSelect">
+              <option value="1000">$1,000</option>
+              <option value="5000">$5,000</option>
+              <option value="10000">$10,000</option>
+              <option value="25000">$25,000</option>
+              <option value="50000">$50,000</option>
+              <option value="100000" selected>$100,000</option>
+              <option value="custom">Nominal Kustom...</option>
+            </select>
+            <div id="customBalWrap" style="display:none;margin-top:8px;">
+              <input type="number" class="mfb-input" id="sessionInitBalInput" value="10000" min="100" step="100" placeholder="Masukkan saldo USD" />
+            </div>
+          </div>
+          <div class="mfb-field">
+            <label for="sessionLeverageSelect">Leverage<span class="mfb-req">*</span></label>
+            <select class="mfb-select" id="sessionLeverageSelect">
+              <option value="50">1:50</option>
+              <option value="100">1:100</option>
+              <option value="200">1:200</option>
+              <option value="500" selected>1:500</option>
+              <option value="1000">1:1000</option>
+              <option value="2000">1:2000</option>
+            </select>
+          </div>
         </div>
-        <div class="iso-field" id="sessionInitBalField">
-          <label>Modal Awal Sesi (USD)</label>
-          <input type="number" id="sessionInitBalInput" value="10000" min="100" step="100" />
-        </div>
-        <div class="iso-field">
-          <label>Aturan / Catatan Strategi</label>
-          <textarea id="sessionNoteInput" rows="2" placeholder="Contoh: Entry setelah close H4 pasca rilis NFP/CPI, SL 200 pips, TP 400 pips"></textarea>
-        </div>
-        <div style="display:flex;gap:8px;margin-top:12px;">
-          <button type="button" class="s-btn s-btn-gold" style="flex:1;justify-content:center;padding:9px;" id="saveSessionFormBtn">Simpan Sesi</button>
-          <button type="button" class="s-btn" style="flex:1;justify-content:center;padding:9px;" id="cancelSessionFormBtn">Batal</button>
+        <div class="mfb-modal-footer">
+          <button type="button" class="mfb-btn-cancel" id="cancelSessionFormBtn">Tutup</button>
+          <button type="button" class="mfb-btn-submit" id="saveSessionFormBtn">Buat backtest</button>
         </div>
       </div>
     </div>
 
     <!-- Modal Bagikan Sesi & Evaluasi -->
     <div class="iso-modal-backdrop" id="shareSessionModal">
-      <div class="iso-modal-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong style="font-size:14px;color:#34d399;">🔗 Bagikan Hasil Evaluasi Sesi</strong>
-          <button type="button" class="s-btn" id="closeShareModalBtn">✕</button>
+      <div class="mfb-modal-box">
+        <div class="mfb-modal-header">
+          <h3 class="mfb-modal-title">Bagikan hasil backtest</h3>
+          <button type="button" class="mfb-close-x" id="closeShareModalBtn" aria-label="Tutup">✕</button>
         </div>
-        <div style="font-size:12px;color:#cbd5e1;" id="shareCardHeaderInfo"></div>
-        <div class="share-report-grid" id="shareReportGrid"></div>
-        <div class="iso-field">
-          <label>Tautan Evaluasi Sesi (Read-Only)</label>
-          <input type="text" id="shareUrlInput" readonly class="mono" style="font-size:11px;" />
+        <div class="mfb-modal-body">
+          <div style="font-size:12.5px;color:#d1d5db;" id="shareCardHeaderInfo"></div>
+          <div class="share-report-grid" id="shareReportGrid"></div>
+          <div class="mfb-field">
+            <label for="shareUrlInput">Tautan Evaluasi Sesi (Read-Only)</label>
+            <input type="text" id="shareUrlInput" readonly class="mfb-input mono" style="font-size:11px;" />
+          </div>
         </div>
-        <div style="display:flex;gap:8px;margin-top:10px;">
-          <button type="button" class="s-btn s-btn-gold" style="flex:1;justify-content:center;padding:9px;" id="copyShareUrlBtn">📋 Salin Tautan</button>
-          <button type="button" class="s-btn s-btn-share" style="flex:1;justify-content:center;padding:9px;" id="nativeShareBtn">📲 Kirim / Share</button>
+        <div class="mfb-modal-footer">
+          <button type="button" class="mfb-btn-cancel" id="copyShareUrlBtn">Salin Tautan</button>
+          <button type="button" class="mfb-btn-submit" id="nativeShareBtn">Bagikan</button>
         </div>
       </div>
     </div>
     <!-- /Session Isolation UI -->
 
-    <!-- Top Setup & Macro News Explorer -->
+<!-- Top Setup & Macro News Explorer -->
     <div class="card">
       <div class="top-bar-grid">
         <div>
@@ -2711,6 +2843,52 @@
     });
   }
 
+  function computeRangeFromPreset(preset) {
+    const baseStart = (typeof appliedStartIso !== 'undefined' && /^\d{4}-\d{2}-\d{2}$/.test(appliedStartIso))
+      ? appliedStartIso
+      : '2020-01-01';
+
+    if (preset === 'custom') {
+      const s = document.getElementById('sessionCustomStartInput').value || baseStart;
+      const e = document.getElementById('sessionCustomEndInput').value || '2020-12-31';
+      return s <= e ? { startIso: s, endIso: e } : { startIso: e, endIso: s };
+    }
+    if (preset === 'all') {
+      return { startIso: '2007-01-01', endIso: '2026-12-31' };
+    }
+
+    const startDt = new Date(`${baseStart}T00:00:00Z`);
+    const endDt = new Date(startDt.getTime());
+    if (preset === '3m') endDt.setUTCMonth(endDt.getUTCMonth() + 3);
+    else if (preset === '6m') endDt.setUTCMonth(endDt.getUTCMonth() + 6);
+    else if (preset === '2y') endDt.setUTCFullYear(endDt.getUTCFullYear() + 2);
+    else if (preset === '3y') endDt.setUTCFullYear(endDt.getUTCFullYear() + 3);
+    else if (preset === '5y') endDt.setUTCFullYear(endDt.getUTCFullYear() + 5);
+    else endDt.setUTCFullYear(endDt.getUTCFullYear() + 1); // default 1y
+
+    endDt.setUTCDate(endDt.getUTCDate() - 1);
+    const maxCap = new Date('2026-12-31T00:00:00Z');
+    const finalEnd = endDt > maxCap ? maxCap : endDt;
+    return {
+      startIso: baseStart,
+      endIso: finalEnd.toISOString().slice(0, 10)
+    };
+  }
+
+  function formatRangePresetLabel(preset) {
+    const map = {
+      '3m': '3 bulan',
+      '6m': '6 bulan',
+      '1y': '1 tahun',
+      '2y': '2 tahun',
+      '3y': '3 tahun',
+      '5y': '5 tahun',
+      'all': 'Semua data',
+      'custom': 'Kustom'
+    };
+    return map[preset] || '1 tahun';
+  }
+
   function computeSessionMetrics(ses) {
     const trades = Array.isArray(ses.closedTrades) ? ses.closedTrades : [];
     const initBal = Number(ses.initialBalance) || 10000;
@@ -2810,10 +2988,10 @@
     }
   }
 
-  function applySessionToWorkspace(ses) {
+  function applySessionToWorkspace(ses, resetCursorToRangeStart = false) {
     if (!ses) return;
-    setLiveInitialBalance(ses.initialBalance || 10000);
-    setLiveBalance(ses.balance ?? ses.initialBalance ?? 10000);
+    setLiveInitialBalance(ses.initialBalance || 100000);
+    setLiveBalance(ses.balance ?? ses.initialBalance ?? 100000);
     setLiveClosedTrades(ses.closedTrades || []);
 
     if (ses.appliedStartIso && ses.appliedEndIso && typeof appliedStartIso !== 'undefined') {
@@ -2824,12 +3002,12 @@
       if (rangeInput && typeof isoToDisplay === 'function') {
         rangeInput.value = `${isoToDisplay(appliedStartIso)} - ${isoToDisplay(appliedEndIso)}`;
       }
-      if (rangeChanged && typeof applySelectedDateRange === 'function') {
+      if ((rangeChanged || resetCursorToRangeStart) && typeof applySelectedDateRange === 'function') {
         applySelectedDateRange(false);
       }
     }
 
-    if (typeof allCandles !== 'undefined' && allCandles.length && typeof ses.currentIndex === 'number') {
+    if (typeof allCandles !== 'undefined' && allCandles.length && !resetCursorToRangeStart && typeof ses.currentIndex === 'number') {
       rangeStartCursor = Math.min(Number(ses.rangeStartCursor || 0), allCandles.length - 1);
       currentIndex = Math.max(0, Math.min(ses.currentIndex, allCandles.length - 1));
     }
@@ -2846,18 +3024,20 @@
 
     const list = isSharedReadOnly && sharedSessionSnapshot ? [sharedSessionSnapshot] : sessionsStore;
     sel.innerHTML = list.map((s) => {
-      const bal = Number(s.balance ?? s.initialBalance ?? 10000).toFixed(2);
+      const bal = Number(s.balance ?? s.initialBalance ?? 100000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const cnt = Array.isArray(s.closedTrades) ? s.closedTrades.length : 0;
-      return `<option value="${s.id}" ${s.id === activeSessionId ? 'selected' : ''}>${s.name} • $${bal} (${cnt} Trade)</option>`;
+      const lev = s.leverage || 500;
+      return `<option value="${s.id}" ${s.id === activeSessionId ? 'selected' : ''}>${s.name} • $${bal} • 1:${lev} (${cnt} Trade)</option>`;
     }).join('');
 
     const current = list.find((s) => s.id === activeSessionId) || list[0];
-    if (noteEl) {
-      noteEl.textContent = current?.strategyNote ? `“${current.strategyNote}”` : 'Saldo & riwayat terisolasi penuh antar sesi';
+    if (noteEl && current) {
+      const lev = current.leverage || 500;
+      const rangeLbl = formatRangePresetLabel(current.rangePreset || '1y');
+      noteEl.textContent = `Rentang: ${rangeLbl} • Leverage 1:${lev}`;
     }
   }
 
-  // Sinkronkan progres ke penyimpanan sesi setiap kali replay melangkah (tanpa menyensor berita & tanpa mengunci mundur)
   if (typeof renderReplayState === 'function') {
     const origRender = renderReplayState;
     window.renderReplayState = renderReplayState = function () {
@@ -2876,7 +3056,6 @@
     };
   }
 
-  // Auto-save saat tombol order/close ditekan; cegah eksekusi order hanya pada mode tautan evaluasi read-only
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
@@ -2892,6 +3071,27 @@
       return;
     }
 
+    // Validasi kecukupan margin berdasarkan Leverage sesi aktif saat membuka order BUY/SELL
+    if (!isSharedReadOnly && (id === 'buyBtn' || id === 'sellBtn')) {
+      const ses = sessionsStore.find((s) => s.id === activeSessionId);
+      const lev = Number(ses?.leverage) || 500;
+      const lotInput = document.getElementById('lotSizeInput') || document.getElementById('lotInput');
+      const lot = lotInput ? (parseFloat(String(lotInput.value).replace(',', '.')) || 0.1) : 0.1;
+      const curPx = (typeof allCandles !== 'undefined' && allCandles.length && typeof currentIndex !== 'undefined')
+        ? Number(allCandles[Math.min(currentIndex, allCandles.length - 1)]?.close || 2000)
+        : 2000;
+      const requiredMargin = (lot * 100 * curPx) / lev;
+      const freeBalance = getLiveBalance();
+      if (requiredMargin > freeBalance) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        if (typeof showToast === 'function') {
+          showToast(`⚠️ Margin tidak cukup (Butuh $${requiredMargin.toFixed(2)} pada Leverage 1:${lev})`, true);
+        }
+        return;
+      }
+    }
+
     if (!isSharedReadOnly && /buy|sell|close|tutup|be/i.test(id + ' ' + label)) {
       setTimeout(() => captureCurrentStateIntoActiveSession(), 120);
     }
@@ -2904,67 +3104,117 @@
     persistAllSessionsLocal();
     const target = sessionsStore.find((s) => s.id === activeSessionId);
     if (target) {
-      applySessionToWorkspace(target);
+      applySessionToWorkspace(target, false);
       if (typeof showToast === 'function') showToast(`🗂️ Beralih ke: ${target.name}`);
     }
   };
 
+  // Toggle opsi kustom di modal Buat backtest
+  document.getElementById('sessionRangePresetSelect').onchange = (e) => {
+    const row = document.getElementById('customDateRangeRow');
+    row.classList.toggle('show', e.target.value === 'custom');
+  };
+
+  document.getElementById('sessionInitBalSelect').onchange = (e) => {
+    const wrap = document.getElementById('customBalWrap');
+    wrap.style.display = e.target.value === 'custom' ? 'block' : 'none';
+  };
+
+  document.getElementById('sessionNameInput').oninput = (e) => {
+    e.target.classList.remove('invalid');
+  };
+
+  function closeSessionFormModal() {
+    document.getElementById('sessionFormModal').classList.remove('open');
+  }
+
   document.getElementById('newSessionBtn').onclick = () => {
     editingSessionId = null;
-    document.getElementById('sessionFormTitle').textContent = '➕ Buat Sesi Strategi Terisolasi';
-    document.getElementById('sessionNameInput').value = `Sesi ${sessionsStore.length + 1} • Strategi Baru`;
+    document.getElementById('sessionFormTitle').textContent = 'Buat backtest';
+    document.getElementById('saveSessionFormBtn').textContent = 'Buat backtest';
+    const nameEl = document.getElementById('sessionNameInput');
+    nameEl.value = '';
+    nameEl.classList.remove('invalid');
+    document.getElementById('sessionRangePresetSelect').value = '1y';
+    document.getElementById('customDateRangeRow').classList.remove('show');
     document.getElementById('sessionInitBalField').style.display = 'block';
-    document.getElementById('sessionInitBalInput').value = '10000';
-    document.getElementById('sessionNoteInput').value = '';
+    document.getElementById('sessionInitBalSelect').value = '100000';
+    document.getElementById('customBalWrap').style.display = 'none';
+    document.getElementById('sessionLeverageSelect').value = '500';
     document.getElementById('sessionFormModal').classList.add('open');
+    setTimeout(() => nameEl.focus(), 60);
   };
 
   document.getElementById('editSessionBtn').onclick = () => {
     const cur = sessionsStore.find((s) => s.id === activeSessionId);
     if (!cur) return;
     editingSessionId = cur.id;
-    document.getElementById('sessionFormTitle').textContent = '✏️ Edit Identitas & Catatan Sesi';
-    document.getElementById('sessionNameInput').value = cur.name;
+    document.getElementById('sessionFormTitle').textContent = 'Edit backtest';
+    document.getElementById('saveSessionFormBtn').textContent = 'Simpan';
+    const nameEl = document.getElementById('sessionNameInput');
+    nameEl.value = cur.name;
+    nameEl.classList.remove('invalid');
+    document.getElementById('sessionRangePresetSelect').value = cur.rangePreset || '1y';
+    document.getElementById('customDateRangeRow').classList.toggle('show', (cur.rangePreset || '1y') === 'custom');
+    if (cur.appliedStartIso) document.getElementById('sessionCustomStartInput').value = cur.appliedStartIso;
+    if (cur.appliedEndIso) document.getElementById('sessionCustomEndInput').value = cur.appliedEndIso;
     document.getElementById('sessionInitBalField').style.display = 'none';
-    document.getElementById('sessionNoteInput').value = cur.strategyNote || '';
+    document.getElementById('sessionLeverageSelect').value = String(cur.leverage || 500);
     document.getElementById('sessionFormModal').classList.add('open');
   };
 
-  document.getElementById('cancelSessionFormBtn').onclick = () => {
-    document.getElementById('sessionFormModal').classList.remove('open');
-  };
+  document.getElementById('cancelSessionFormBtn').onclick = closeSessionFormModal;
+  document.getElementById('closeSessionFormX').onclick = closeSessionFormModal;
 
   document.getElementById('saveSessionFormBtn').onclick = () => {
-    const name = document.getElementById('sessionNameInput').value.trim() || `Sesi ${sessionsStore.length + 1}`;
-    const note = document.getElementById('sessionNoteInput').value.trim();
+    const nameEl = document.getElementById('sessionNameInput');
+    const name = nameEl.value.trim();
+    if (!name) {
+      nameEl.classList.add('invalid');
+      nameEl.focus();
+      if (typeof showToast === 'function') showToast('Nama backtest wajib diisi.', true);
+      return;
+    }
+
+    const rangePreset = document.getElementById('sessionRangePresetSelect').value;
+    const { startIso, endIso } = computeRangeFromPreset(rangePreset);
+    const leverage = Number(document.getElementById('sessionLeverageSelect').value) || 500;
 
     if (editingSessionId) {
       const target = sessionsStore.find((s) => s.id === editingSessionId);
       if (target) {
         target.name = name;
-        target.strategyNote = note;
+        target.rangePreset = rangePreset;
+        target.leverage = leverage;
+        target.appliedStartIso = startIso;
+        target.appliedEndIso = endIso;
         target.updatedAt = new Date().toISOString();
         persistAllSessionsLocal();
         scheduleCloudAutoSave(target);
-        renderSessionSelectorUI();
+        applySessionToWorkspace(target, false);
       }
-      document.getElementById('sessionFormModal').classList.remove('open');
-      if (typeof showToast === 'function') showToast('✅ Detail sesi diperbarui!');
+      closeSessionFormModal();
+      if (typeof showToast === 'function') showToast('✅ Pengaturan backtest diperbarui!');
       return;
     }
 
     captureCurrentStateIntoActiveSession();
-    const initBal = Math.max(100, Number(document.getElementById('sessionInitBalInput').value) || 10000);
+    const balChoice = document.getElementById('sessionInitBalSelect').value;
+    const initBal = balChoice === 'custom'
+      ? Math.max(100, Number(document.getElementById('sessionInitBalInput').value) || 10000)
+      : (Number(balChoice) || 100000);
+
     const newSes = {
       id: genSessionId(),
       name,
-      strategyNote: note,
+      rangePreset,
+      leverage,
       initialBalance: initBal,
       balance: initBal,
-      appliedStartIso: typeof appliedStartIso !== 'undefined' ? appliedStartIso : '2020-01-01',
-      appliedEndIso: typeof appliedEndIso !== 'undefined' ? appliedEndIso : '2020-12-31',
-      currentIndex: typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0,
-      rangeStartCursor: typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0,
+      appliedStartIso: startIso,
+      appliedEndIso: endIso,
+      currentIndex: 0,
+      rangeStartCursor: 0,
       openPositions: [],
       closedTrades: [],
       updatedAt: new Date().toISOString()
@@ -2973,10 +3223,15 @@
     sessionsStore.unshift(newSes);
     activeSessionId = newSes.id;
     persistAllSessionsLocal();
-    applySessionToWorkspace(newSes);
+    applySessionToWorkspace(newSes, true);
+    newSes.currentIndex = typeof currentIndex !== 'undefined' ? currentIndex : 0;
+    newSes.rangeStartCursor = typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0;
+    persistAllSessionsLocal();
     scheduleCloudAutoSave(newSes);
-    document.getElementById('sessionFormModal').classList.remove('open');
-    if (typeof showToast === 'function') showToast(`✨ ${newSes.name} dibuat (Saldo terisolasi $${initBal.toFixed(2)})`);
+    closeSessionFormModal();
+    if (typeof showToast === 'function') {
+      showToast(`✅ Backtest "${newSes.name}" dibuat ($${initBal.toLocaleString('en-US')} • 1:${leverage})`);
+    }
   };
 
   document.getElementById('deleteSessionBtn').onclick = async () => {
@@ -2989,7 +3244,7 @@
     sessionsStore = sessionsStore.filter((s) => s.id !== cur.id);
     activeSessionId = sessionsStore[0].id;
     persistAllSessionsLocal();
-    applySessionToWorkspace(sessionsStore[0]);
+    applySessionToWorkspace(sessionsStore[0], false);
     try { await fetch(`/api/replay-sessions?id=${encodeURIComponent(cur.id)}`, { method: 'DELETE' }); } catch (_) {}
     if (typeof showToast === 'function') showToast(`🗑️ Sesi "${cur.name}" dihapus.`);
   };
@@ -3010,13 +3265,12 @@
     const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(ses.id)}`;
 
     document.getElementById('shareCardHeaderInfo').innerHTML = `
-      <strong>${ses.name}</strong> • Periode <code>${ses.appliedStartIso || ''} s/d ${ses.appliedEndIso || ''}</code>
-      ${ses.strategyNote ? `<div style="color:#94a3b8;font-size:11px;margin-top:2px;">${ses.strategyNote}</div>` : ''}
+      <strong>${ses.name}</strong> • Leverage <code>1:${ses.leverage || 500}</code> • <code>${ses.appliedStartIso || ''} s/d ${ses.appliedEndIso || ''}</code>
     `;
 
     const pnlColor = metrics.netPnl >= 0 ? '#34d399' : '#f87171';
     document.getElementById('shareReportGrid').innerHTML = `
-      <div class="share-stat-cell"><span>SALDO AKHIR</span><strong>$${Number(ses.balance).toFixed(2)}</strong></div>
+      <div class="share-stat-cell"><span>SALDO AKHIR</span><strong>$${Number(ses.balance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
       <div class="share-stat-cell"><span>NET PROFIT / LOSS</span><strong style="color:${pnlColor};">${metrics.netPnl >= 0 ? '+' : ''}$${metrics.netPnl.toFixed(2)} (${metrics.netPct}%)</strong></div>
       <div class="share-stat-cell"><span>WIN RATE (${metrics.totalTrades} TRADE)</span><strong>${metrics.winRate}%</strong></div>
       <div class="share-stat-cell"><span>PROFIT FACTOR / MAX DD</span><strong>${metrics.profitFactor} / ${metrics.maxDd}%</strong></div>
@@ -3078,7 +3332,7 @@ Lihat grafik & jurnal lengkap:`;
       const el = document.getElementById(id);
       if (el) el.style.display = 'inline-flex';
     });
-    applySessionToWorkspace(cloned);
+    applySessionToWorkspace(cloned, false);
     if (typeof showToast === 'function') showToast('📥 Sesi berhasil disalin ke akun Anda!');
   };
 
@@ -3108,7 +3362,7 @@ Lihat grafik & jurnal lengkap:`;
             const el = document.getElementById(id);
             if (el) el.style.display = 'none';
           });
-          setTimeout(() => applySessionToWorkspace(data.session), 500);
+          setTimeout(() => applySessionToWorkspace(data.session, false), 500);
           return;
         }
       } catch (_) {}
@@ -3136,7 +3390,8 @@ Lihat grafik & jurnal lengkap:`;
       const initialSes = {
         id: genSessionId(),
         name: 'Sesi 1 • Strategi Utama',
-        strategyNote: 'Macro NFP / CPI / Suku Bunga H4',
+        rangePreset: '1y',
+        leverage: 500,
         initialBalance: getLiveInitialBalance(),
         balance: getLiveBalance(),
         appliedStartIso: typeof appliedStartIso !== 'undefined' ? appliedStartIso : '2020-01-01',
@@ -3159,7 +3414,7 @@ Lihat grafik & jurnal lengkap:`;
 
     const activeObj = sessionsStore.find((s) => s.id === activeSessionId);
     renderSessionSelectorUI();
-    setTimeout(() => applySessionToWorkspace(activeObj), 450);
+    setTimeout(() => applySessionToWorkspace(activeObj, false), 450);
   }
 
   if (document.readyState === 'loading') {
