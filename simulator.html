@@ -15,6 +15,7 @@
       --bg-sub: #0b1120;
       --border: rgba(148, 163, 184, 0.18);
       --gold: #f59e0b;
+      --gold-dark: #d97706;
       --cyan: #38bdf8;
       --green: #10b981;
       --red: #ef4444;
@@ -26,7 +27,7 @@
       font-family: 'Plus Jakarta Sans', sans-serif;
       background: var(--bg-main);
       color: var(--text);
-      padding-bottom: 40px;
+      padding-bottom: 44px;
     }
     .mono { font-family: 'JetBrains Mono', monospace; }
     header {
@@ -70,11 +71,11 @@
     }
     .top-bar-grid {
       display: grid;
-      grid-template-columns: 1fr 1.4fr auto;
+      grid-template-columns: 1.1fr 1.3fr auto;
       gap: 8px;
       align-items: end;
     }
-    @media (max-width: 780px) {
+    @media (max-width: 820px) {
       .top-bar-grid { grid-template-columns: 1fr; }
     }
     label.lbl {
@@ -95,6 +96,230 @@
       padding: 8px 10px;
       font-size: 12px;
     }
+
+    /* Date Range Trigger Box */
+    .range-trigger {
+      width: 100%;
+      background: var(--bg-main);
+      color: var(--text);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .range-trigger:hover { border-color: var(--gold); }
+
+    /* Dual-Calendar Range Picker Modal (Matching Reference Screenshot) */
+    .cal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9990;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .cal-backdrop.open { display: flex; }
+    .cal-box {
+      background: #ffffff;
+      color: #1e293b;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 630px;
+      max-height: 92vh;
+      overflow-y: auto;
+      padding: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .cal-quick-years {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .cal-yr-chip {
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      cursor: pointer;
+    }
+    .cal-yr-chip:hover, .cal-yr-chip.active {
+      background: #f59e0b;
+      border-color: #f59e0b;
+      color: #ffffff;
+    }
+    .cal-grids {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 600px) {
+      .cal-grids { grid-template-columns: 1fr; }
+    }
+    .cal-pane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+    .cal-nav-btn {
+      width: 28px;
+      height: 28px;
+      border: none;
+      background: #f1f5f9;
+      color: #0f172a;
+      border-radius: 6px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .cal-nav-btn:hover { background: #e2e8f0; }
+    .cal-selects {
+      display: flex;
+      gap: 4px;
+    }
+    .cal-selects select {
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      width: auto;
+    }
+    .cal-weekdays, .cal-days {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      text-align: center;
+    }
+    .cal-weekdays span {
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      padding: 4px 0;
+    }
+    .cal-day {
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #1e293b;
+      border-radius: 4px;
+      user-select: none;
+    }
+    .cal-day.muted { color: #94a3b8; }
+    .cal-day.disabled {
+      color: #cbd5e1;
+      text-decoration: line-through;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .cal-day.in-range {
+      background: #f59e0b;
+      color: #ffffff;
+      border-radius: 0;
+    }
+    .cal-day.range-start {
+      background: #d97706;
+      color: #ffffff;
+      border-radius: 6px 0 0 6px;
+      font-weight: 800;
+    }
+    .cal-day.range-end {
+      background: #d97706;
+      color: #ffffff;
+      border-radius: 0 6px 6px 0;
+      font-weight: 800;
+    }
+    .cal-day.range-start.range-end { border-radius: 6px; }
+    .cal-footer {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cal-range-text {
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+    }
+    .cal-btn-cancel {
+      padding: 7px 14px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .cal-btn-apply {
+      padding: 7px 16px;
+      border-radius: 6px;
+      border: none;
+      background: #ea8c1e;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    /* Macro Events Strip for Selected Period */
+    .macro-strip {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .macro-pills {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .macro-pill {
+      flex: 0 0 auto;
+      background: var(--bg-sub);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 11px;
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+    }
+    .macro-pill:hover { border-color: var(--gold); background: rgba(245, 158, 11, 0.12); }
+    .macro-cat {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 9.5px;
+      font-weight: 800;
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--gold);
+      margin-right: 4px;
+    }
+
     .btn {
       display: inline-flex;
       align-items: center;
@@ -187,7 +412,6 @@
       #replayChart { height: 460px; }
     }
 
-    /* One-Thumb Unified Control Dock */
     .unified-dock {
       margin-top: 9px;
       padding-top: 9px;
@@ -278,6 +502,15 @@
     th { color: var(--muted); font-weight: 700; }
     .badge-buy { color: var(--green); font-weight: 700; }
     .badge-sell { color: var(--red); font-weight: 700; }
+    .persist-badge {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--green);
+      font-weight: 700;
+    }
 
     .toast {
       position: fixed;
@@ -304,30 +537,94 @@
     </div>
   </header>
 
+  <!-- Dual-Calendar Date Range Picker Modal -->
+  <div class="cal-backdrop" id="calBackdrop">
+    <div class="cal-box">
+      <div class="cal-quick-years">
+        <button type="button" class="cal-yr-chip" data-preset-yr="2020">2020</button>
+        <button type="button" class="cal-yr-chip" data-preset-yr="2021">2021</button>
+        <button type="button" class="cal-yr-chip" data-preset-yr="2022">2022</button>
+        <button type="button" class="cal-yr-chip" data-preset-yr="2023">2023</button>
+        <button type="button" class="cal-yr-chip" data-preset-yr="2024">2024</button>
+        <button type="button" class="cal-yr-chip" data-preset-yr="2025">2025</button>
+        <button type="button" class="cal-yr-chip" data-preset-yr="2026">2026</button>
+        <button type="button" class="cal-yr-chip" data-preset-yr="ALL">Semua (2020–2026)</button>
+      </div>
+
+      <div class="cal-grids">
+        <!-- Left Calendar -->
+        <div>
+          <div class="cal-pane-header">
+            <button type="button" class="cal-nav-btn" id="leftPrevBtn">&lt;</button>
+            <div class="cal-selects">
+              <select id="leftMonthSel"></select>
+              <select id="leftYearSel"></select>
+            </div>
+            <button type="button" class="cal-nav-btn" id="leftNextBtn">&gt;</button>
+          </div>
+          <div class="cal-weekdays">
+            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+          </div>
+          <div class="cal-days" id="leftDaysGrid"></div>
+        </div>
+
+        <!-- Right Calendar -->
+        <div>
+          <div class="cal-pane-header">
+            <button type="button" class="cal-nav-btn" id="rightPrevBtn">&lt;</button>
+            <div class="cal-selects">
+              <select id="rightMonthSel"></select>
+              <select id="rightYearSel"></select>
+            </div>
+            <button type="button" class="cal-nav-btn" id="rightNextBtn">&gt;</button>
+          </div>
+          <div class="cal-weekdays">
+            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+          </div>
+          <div class="cal-days" id="rightDaysGrid"></div>
+        </div>
+      </div>
+
+      <div class="cal-footer">
+        <span class="cal-range-text mono" id="calPreviewText">01/01/2022 - 31/12/2022</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="cal-btn-cancel" id="calCancelBtn">Batalkan</button>
+          <button type="button" class="cal-btn-apply" id="calApplyBtn">Terapkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="wrap">
-    <!-- Top Setup & Event Jump -->
+    <!-- Top Setup & Macro News Explorer -->
     <div class="card">
       <div class="top-bar-grid">
         <div>
-          <label class="lbl">Rentang Data Asli (Dukascopy H4)</label>
-          <select id="periodSelect">
-            <option value="2024-2026" selected>2024 – 2026 (Terkini)</option>
-            <option value="2021-2023">2021 – 2023</option>
-            <option value="2020-2020">2020 (Pandemi / Surge)</option>
-            <option value="2020-2026">Semua Arsip (2020 – 2026)</option>
-          </select>
+          <label class="lbl">Rentang Periode (Bulan &amp; Tahun)</label>
+          <button type="button" class="range-trigger mono" id="openCalBtn">
+            <span id="activeRangeLabel">📅 01/01/2024 – 15/12/2026</span>
+            <span style="color:var(--gold);">▾</span>
+          </button>
         </div>
         <div>
-          <label class="lbl">Jadwal Rilis Berita Makro (Pra-Rilis -3 Candle)</label>
+          <label class="lbl">News Penting Periode Ini (NFP • CPI • Suku Bunga)</label>
           <select id="eventJumpSelect">
-            <option value="">Memuat arsip Forex Factory...</option>
+            <option value="">Memuat arsip berita...</option>
           </select>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button class="btn btn-cyan" id="nextNewsBtn" title="Lompat otomatis ke -3 candle sebelum rilis berita berikutnya">⚡ Next News</button>
           <button class="btn btn-live" id="liveModeBtn">🔴 Live</button>
-          <button class="btn" id="resetSessionBtn">🔄 Reset</button>
+          <button class="btn" id="resetPosBtn" title="Reset posisi terbuka (jurnal tertutup tetap aman)">🔄 Reset</button>
         </div>
+      </div>
+
+      <!-- Auto-populated NFP / CPI / Rate Releases Strip for Selected Period -->
+      <div class="macro-strip">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+          <span style="font-size:10px;font-weight:700;color:var(--muted);" id="macroCountLabel">📰 RILIS BERITA MAKRO PADA RENTANG TERPILIH (KETUK UNTUK LOMPAT PRA-RILIS):</span>
+        </div>
+        <div class="macro-pills mono" id="macroPillsContainer"></div>
       </div>
     </div>
 
@@ -352,7 +649,7 @@
       <div class="unified-dock">
         <div class="dock-row-playback">
           <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
-            <button class="btn" id="stepBackBtn" title="Mundur 1 candle (State aman)">⏮️ -1</button>
+            <button class="btn" id="stepBackBtn" title="Mundur 1 candle">⏮️ -1</button>
             <button class="btn btn-gold" id="playPauseBtn">▶️ Play</button>
             <button class="btn btn-cyan" id="stepNextBtn">⏭️ +1 Candle</button>
             <select id="speedSelect" style="width:auto;padding:7px 8px;">
@@ -368,7 +665,6 @@
           </div>
         </div>
 
-        <!-- One-Thumb Direct Execution Right Below Chart -->
         <div class="dock-row-trade">
           <button class="btn btn-buy" id="buyMarketBtn">🟢 BUY <span id="buyPriceTag" class="mono" style="font-size:11px;opacity:0.9;"></span></button>
           <button class="btn btn-sell" id="sellMarketBtn">🔴 SELL <span id="sellPriceTag" class="mono" style="font-size:11px;opacity:0.9;"></span></button>
@@ -382,7 +678,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <span style="font-size:11.5px;font-weight:800;color:var(--gold);">⚡ PARAMETER RISIKO &amp; POSISI</span>
           <div style="display:flex;gap:5px;">
-            <button class="chip" id="beAllBtn" title="Geser SL ke Entry untuk posisi profit">🛡️ BE</button>
+            <button class="chip" id="beAllBtn">🛡️ BE</button>
             <button class="chip" id="closeAllBtn" style="color:#fca5a5;">✕ Tutup Semua</button>
           </div>
         </div>
@@ -406,12 +702,11 @@
           </div>
         </div>
 
-        <!-- 1-Tap Quick Presets -->
         <div class="chip-row mono">
           <span class="chip" data-lot="0.01">0.01 Lot</span>
           <span class="chip active" data-lot="0.10">0.10 Lot</span>
           <span class="chip" data-lot="0.50">0.50 Lot</span>
-          <span class="chip" id="risk1PctChip" title="Hitung otomatis lot agar risiko maksimal 1% dari Balance">🎯 1% Risk</span>
+          <span class="chip" id="risk1PctChip">🎯 1% Risk</span>
           <span class="chip active" data-rr="200,400">1:2 (200/400)</span>
           <span class="chip" data-rr="200,600">1:3 (200/600)</span>
         </div>
@@ -470,9 +765,15 @@
       </div>
     </div>
 
-    <!-- Closed Trades Table -->
+    <!-- Persistent Closed Trades Table -->
     <div class="card">
-      <div style="font-size:11.5px;font-weight:800;color:var(--gold);margin-bottom:4px;">📜 JURNAL TRANSAKSI TERTUTUP</div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;font-weight:800;color:var(--gold);">📜 JURNAL TRANSAKSI TERTUTUP</span>
+          <span class="persist-badge mono" id="persistStatusBadge">💾 Auto-Saved (Permanen)</span>
+        </div>
+        <button class="chip" id="clearJournalBtn" style="color:#fca5a5;">🗑️ Hapus Jurnal</button>
+      </div>
       <div class="tbl-wrap">
         <table class="mono">
           <thead>
@@ -489,7 +790,7 @@
             </tr>
           </thead>
           <tbody id="closedTradesBody">
-            <tr><td colspan="9" style="color:var(--muted);text-align:center;">Belum ada transaksi selesai pada sesi ini.</td></tr>
+            <tr><td colspan="9" style="color:var(--muted);text-align:center;">Belum ada transaksi selesai.</td></tr>
           </tbody>
         </table>
       </div>
@@ -500,6 +801,7 @@
     const INITIAL_BALANCE = 10000;
     const PIP_SIZE = 0.1;
     const PIP_VALUE_PER_LOT = 10;
+    const STORAGE_KEY = 'mbt_replay_persistent_journal_v1';
 
     let rawArchiveCandles = [];
     let rawArchiveEvents = [];
@@ -508,14 +810,13 @@
     let currentIndex = 0;
     let playTimer = null;
 
-    // Non-overlapping Live Engine state
     let isLiveMode = false;
     let liveLoopTimer = null;
     let liveSeq = 0;
     let latestQuote = { bid: null, ask: null, mid: null, source: 'Swissquote Spot XAU/USD' };
 
-    // Deterministic Time-Travel State Stack (Zero Look-Ahead Leakage)
     let stateHistoryStack = [];
+    let cloudSyncTimer = null;
 
     let balance = INITIAL_BALANCE;
     let peakEquity = INITIAL_BALANCE;
@@ -524,6 +825,24 @@
     let openPositions = [];
     let closedTrades = [];
     let nextOrderId = 1;
+
+    // Date Range Picker State (Default: 2024-01-01 to Today 2026-12-15)
+    const TODAY_ISO = '2026-12-15';
+    let appliedStartIso = '2024-01-01';
+    let appliedEndIso = TODAY_ISO;
+
+    let tempStartIso = appliedStartIso;
+    let tempEndIso = appliedEndIso;
+    let pickStep = 0; // 0 = next click sets start, 1 = next click sets end
+    let leftViewYear = 2024;
+    let leftViewMonth = 0; // 0-indexed
+    let rightViewYear = 2026;
+    let rightViewMonth = 11;
+
+    const MONTH_NAMES_ID = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
 
     const chartEl = document.getElementById('replayChart');
     const chart = LightweightCharts.createChart(chartEl, {
@@ -556,44 +875,302 @@
       setTimeout(() => t.remove(), 2600);
     }
 
-    const ID_MONTHS = {
-      jan: 0, januari: 0, feb: 1, februari: 1, mar: 2, maret: 2,
-      apr: 3, april: 3, mei: 4, may: 4, jun: 5, juni: 5,
-      jul: 6, juli: 6, agu: 7, agustus: 7, aug: 7, sep: 8, september: 8,
-      okt: 9, oktober: 9, oct: 9, nov: 10, november: 10, des: 11, desember: 11, dec: 11
+    function isoToDisplay(iso) {
+      const [y, m, d] = iso.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function updateRangeTriggerLabel() {
+      document.getElementById('activeRangeLabel').textContent =
+        `📅 ${isoToDisplay(appliedStartIso)} – ${isoToDisplay(appliedEndIso)}`;
+    }
+
+    // --- Dual-Calendar Date Range Picker Logic ---
+    function initCalendarSelects() {
+      const pairs = [
+        ['leftMonthSel', 'leftYearSel'],
+        ['rightMonthSel', 'rightYearSel']
+      ];
+      for (const [mId, yId] of pairs) {
+        const mSel = document.getElementById(mId);
+        const ySel = document.getElementById(yId);
+        mSel.innerHTML = MONTH_NAMES_ID.map((name, idx) => `<option value="${idx}">${name}</option>`).join('');
+        let yrs = '';
+        for (let y = 2020; y <= 2026; y++) {
+          yrs += `<option value="${y}">${y}</option>`;
+        }
+        ySel.innerHTML = yrs;
+      }
+
+      document.getElementById('leftMonthSel').onchange = (e) => { leftViewMonth = Number(e.target.value); renderCalendars(); };
+      document.getElementById('leftYearSel').onchange = (e) => { leftViewYear = Number(e.target.value); renderCalendars(); };
+      document.getElementById('rightMonthSel').onchange = (e) => { rightViewMonth = Number(e.target.value); renderCalendars(); };
+      document.getElementById('rightYearSel').onchange = (e) => { rightViewYear = Number(e.target.value); renderCalendars(); };
+
+      document.getElementById('leftPrevBtn').onclick = () => shiftMonth('left', -1);
+      document.getElementById('leftNextBtn').onclick = () => shiftMonth('left', 1);
+      document.getElementById('rightPrevBtn').onclick = () => shiftMonth('right', -1);
+      document.getElementById('rightNextBtn').onclick = () => shiftMonth('right', 1);
+
+      document.querySelectorAll('[data-preset-yr]').forEach((btn) => {
+        btn.onclick = () => {
+          const val = btn.dataset.presetYr;
+          if (val === 'ALL') {
+            tempStartIso = '2020-01-01';
+            tempEndIso = TODAY_ISO;
+            leftViewYear = 2020; leftViewMonth = 0;
+            rightViewYear = 2026; rightViewMonth = 11;
+          } else {
+            const y = Number(val);
+            tempStartIso = `${y}-01-01`;
+            tempEndIso = y === 2026 ? TODAY_ISO : `${y}-12-31`;
+            leftViewYear = y; leftViewMonth = 0;
+            rightViewYear = y; rightViewMonth = 11;
+          }
+          pickStep = 0;
+          renderCalendars();
+        };
+      });
+    }
+
+    function shiftMonth(side, delta) {
+      if (side === 'left') {
+        let m = leftViewMonth + delta;
+        let y = leftViewYear;
+        if (m < 0) { m = 11; y--; }
+        if (m > 11) { m = 0; y++; }
+        if (y >= 2020 && y <= 2026) { leftViewMonth = m; leftViewYear = y; }
+      } else {
+        let m = rightViewMonth + delta;
+        let y = rightViewYear;
+        if (m < 0) { m = 11; y--; }
+        if (m > 11) { m = 0; y++; }
+        if (y >= 2020 && y <= 2026) { rightViewMonth = m; rightViewYear = y; }
+      }
+      renderCalendars();
+    }
+
+    function buildSingleMonthGrid(gridId, year, month) {
+      const grid = document.getElementById(gridId);
+      const firstDow = new Date(Date.UTC(year, month, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const prevMonthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+      let html = '';
+      for (let i = firstDow - 1; i >= 0; i--) {
+        html += `<div class="cal-day muted">${prevMonthDays - i}</div>`;
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const isDisabled = iso > TODAY_ISO;
+        let cls = 'cal-day';
+        if (isDisabled) {
+          cls += ' disabled';
+        } else {
+          if (iso === tempStartIso) cls += ' range-start';
+          if (iso === tempEndIso) cls += ' range-end';
+          if (iso > tempStartIso && iso < tempEndIso) cls += ' in-range';
+        }
+        html += `<div class="${cls}" data-iso="${iso}">${d}</div>`;
+      }
+
+      const totalCells = firstDow + daysInMonth;
+      const trailing = (7 - (totalCells % 7)) % 7;
+      for (let t = 1; t <= trailing; t++) {
+        html += `<div class="cal-day muted">${t}</div>`;
+      }
+
+      grid.innerHTML = html;
+      grid.querySelectorAll('[data-iso]').forEach((cell) => {
+        cell.onclick = () => {
+          const clicked = cell.dataset.iso;
+          if (clicked > TODAY_ISO) return;
+          if (pickStep === 0 || clicked < tempStartIso) {
+            tempStartIso = clicked;
+            tempEndIso = clicked;
+            pickStep = 1;
+          } else {
+            tempEndIso = clicked;
+            pickStep = 0;
+          }
+          renderCalendars();
+        };
+      });
+    }
+
+    function renderCalendars() {
+      document.getElementById('leftMonthSel').value = String(leftViewMonth);
+      document.getElementById('leftYearSel').value = String(leftViewYear);
+      document.getElementById('rightMonthSel').value = String(rightViewMonth);
+      document.getElementById('rightYearSel').value = String(rightViewYear);
+
+      buildSingleMonthGrid('leftDaysGrid', leftViewYear, leftViewMonth);
+      buildSingleMonthGrid('rightDaysGrid', rightViewYear, rightViewMonth);
+
+      document.getElementById('calPreviewText').textContent =
+        `${isoToDisplay(tempStartIso)} - ${isoToDisplay(tempEndIso)}`;
+    }
+
+    document.getElementById('openCalBtn').onclick = () => {
+      tempStartIso = appliedStartIso;
+      tempEndIso = appliedEndIso;
+      const [sy, sm] = appliedStartIso.split('-').map(Number);
+      const [ey, em] = appliedEndIso.split('-').map(Number);
+      leftViewYear = sy; leftViewMonth = sm - 1;
+      rightViewYear = ey; rightViewMonth = em - 1;
+      pickStep = 0;
+      renderCalendars();
+      document.getElementById('calBackdrop').classList.add('open');
     };
 
+    document.getElementById('calCancelBtn').onclick = () => {
+      document.getElementById('calBackdrop').classList.remove('open');
+    };
+
+    document.getElementById('calApplyBtn').onclick = () => {
+      appliedStartIso = tempStartIso;
+      appliedEndIso = tempEndIso;
+      updateRangeTriggerLabel();
+      document.getElementById('calBackdrop').classList.remove('open');
+      applySelectedDateRange(true);
+      persistJournalNow(false);
+    };
+
+    // --- Persistent Closed Trades Journal (LocalStorage + Neon Auto-Sync) ---
+    function persistJournalNow(triggerCloudSync = true) {
+      try {
+        const snapshot = {
+          version: 1,
+          updatedAt: Date.now(),
+          appliedStartIso,
+          appliedEndIso,
+          balance,
+          peakEquity,
+          maxDrawdownPct,
+          equityHistory,
+          nextOrderId,
+          closedTrades
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+        const badge = document.getElementById('persistStatusBadge');
+        if (badge) {
+          badge.textContent = `💾 Tersimpan (${closedTrades.length} Trade)`;
+        }
+      } catch (_) {}
+
+      if (triggerCloudSync && closedTrades.length > 0) {
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = setTimeout(() => {
+          syncJournalToNeonSilent();
+        }, 1500);
+      }
+    }
+
+    async function syncJournalToNeonSilent() {
+      try {
+        const totalTrades = closedTrades.length;
+        if (!totalTrades) return;
+        const wins = closedTrades.filter((t) => t.pnl > 0).length;
+        const winRate = Number(((wins / totalTrades) * 100).toFixed(2));
+        const netPips = Number(closedTrades.reduce((a, t) => a + t.pips, 0).toFixed(1));
+
+        await fetch('/api/db-journal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: `[AUTO-SAVE] Jurnal Replay XAUUSD • ${totalTrades} Trades`,
+            dateRange: `${appliedStartIso} s/d ${appliedEndIso}`,
+            totalTrades,
+            winRate,
+            netPips,
+            notes: `Auto-Persisted | Balance: $${balance.toFixed(2)} | Max DD: ${maxDrawdownPct.toFixed(2)}%`,
+            payload: {
+              autoJournal: true,
+              balance,
+              peakEquity,
+              maxDrawdownPct,
+              equityHistory: equityHistory.slice(-150),
+              nextOrderId,
+              closedTrades: closedTrades.slice(0, 150)
+            }
+          })
+        });
+      } catch (_) {}
+    }
+
+    async function hydratePersistentJournal() {
+      let restored = false;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const data = JSON.parse(raw);
+          if (data && Array.isArray(data.closedTrades)) {
+            closedTrades = data.closedTrades;
+            balance = Number.isFinite(data.balance) ? data.balance : INITIAL_BALANCE;
+            peakEquity = Number.isFinite(data.peakEquity) ? data.peakEquity : Math.max(INITIAL_BALANCE, balance);
+            maxDrawdownPct = Number.isFinite(data.maxDrawdownPct) ? data.maxDrawdownPct : 0;
+            equityHistory = Array.isArray(data.equityHistory) && data.equityHistory.length
+              ? data.equityHistory
+              : [INITIAL_BALANCE, balance];
+            const maxId = closedTrades.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
+            nextOrderId = Math.max(Number(data.nextOrderId) || 1, maxId + 1);
+            if (data.appliedStartIso && data.appliedEndIso) {
+              appliedStartIso = data.appliedStartIso;
+              appliedEndIso = data.appliedEndIso;
+            }
+            restored = closedTrades.length > 0;
+          }
+        }
+      } catch (_) {}
+
+      // Fallback to Neon PostgreSQL if localStorage was cleared
+      if (!restored) {
+        try {
+          const res = await fetch('/api/db-journal');
+          const json = await res.json();
+          if (json.ok && Array.isArray(json.items)) {
+            const autoItem = json.items.find((it) => it?.payload?.autoJournal && Array.isArray(it.payload.closedTrades));
+            if (autoItem) {
+              const p = autoItem.payload;
+              closedTrades = p.closedTrades;
+              balance = Number(p.balance ?? INITIAL_BALANCE);
+              peakEquity = Number(p.peakEquity ?? Math.max(INITIAL_BALANCE, balance));
+              maxDrawdownPct = Number(p.maxDrawdownPct ?? 0);
+              equityHistory = Array.isArray(p.equityHistory) ? p.equityHistory : [INITIAL_BALANCE, balance];
+              const maxId = closedTrades.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
+              nextOrderId = Math.max(Number(p.nextOrderId) || 1, maxId + 1);
+              persistJournalNow(false);
+              restored = closedTrades.length > 0;
+            }
+          }
+        } catch (_) {}
+      }
+
+      updateRangeTriggerLabel();
+      const badge = document.getElementById('persistStatusBadge');
+      if (badge) {
+        badge.textContent = `💾 Tersimpan (${closedTrades.length} Trade)`;
+      }
+      if (restored) {
+        showToast(`Memulihkan ${closedTrades.length} jurnal transaksi tersimpan!`);
+      }
+    }
+
+    // --- Time & Candle/News Normalization ---
     function toUnixSec(val) {
       if (val == null) return 0;
-      if (typeof val === 'number') {
-        return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
-      }
-      if (typeof val === 'object' && val.year && val.month && val.day) {
-        return Math.floor(Date.UTC(val.year, val.month - 1, val.day) / 1000);
-      }
+      if (typeof val === 'number') return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
       const s = String(val).trim();
       if (!s || /^\d{1,2}:\d{2}$/.test(s)) return 0;
       if (/^\d+$/.test(s)) {
         const n = Number(s);
         return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
       }
-      const dmyText = s.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:.*?(\d{1,2}):(\d{2}))?/);
-      if (dmyText) {
-        const mon = ID_MONTHS[dmyText[2].toLowerCase()];
-        if (mon !== undefined) {
-          const day = Number(dmyText[1]);
-          const yr = Number(dmyText[3]);
-          const hr = Number(dmyText[4] || 20);
-          const mn = Number(dmyText[5] || 30);
-          return Math.floor((Date.UTC(yr, mon, day, hr, mn) - 7 * 3600 * 1000) / 1000);
-        }
-      }
       const normalized = s.includes('T') ? s : s.replace(' ', 'T');
       const withTz = /([+-]\d{2}:?\d{2}|Z)$/i.test(normalized) ? normalized : `${normalized}Z`;
       const parsed = Date.parse(withTz);
-      if (Number.isFinite(parsed)) return Math.floor(parsed / 1000);
-      const fallback = Date.parse(s);
-      return Number.isFinite(fallback) ? Math.floor(fallback / 1000) : 0;
+      return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
     }
 
     function normalizeCandle(c) {
@@ -611,81 +1188,26 @@
       return { time: t, open, high, low, close };
     }
 
-    function normalizeEvent(ev, idx) {
-      if (!ev || typeof ev !== 'object') return null;
-      let t = toUnixSec(
-        ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.entryTime ?? ev.timestamp ?? ev.datetime ?? ev.iso ?? ev.time
-      );
-      if (!t && (ev.date || ev.releaseDate)) {
-        const rawDate = String(ev.date || ev.releaseDate).trim();
-        const timeMatch = String(ev.timeWib || ev.time || ev.wib || '20:30').match(/(\d{1,2}):(\d{2})/);
-        const hhmm = timeMatch ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}` : '20:30';
-        t = toUnixSec(`${rawDate} ${hhmm}`);
-      }
-      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name ?? ev.title ?? ev.description ?? ev.signal;
-      if (!t || !title) return null;
-      return {
-        id: idx + 1,
-        time: t,
-        title: String(title),
-        actual: ev.actualStr ?? ev.actual ?? '-',
-        forecast: ev.forecastStr ?? ev.forecast ?? '-',
-        previous: ev.previousStr ?? ev.previous ?? '-'
-      };
-    }
-
-    function collectArraysFromPayload(root) {
-      let bestCandles = [];
-      const eventLists = [];
-      const seen = new Set();
-
-      function walk(node, depth) {
-        if (!node || typeof node !== 'object' || depth > 5 || seen.has(node)) return;
-        seen.add(node);
-
-        if (Array.isArray(node) && node.length > 0) {
-          const sample = node[0];
-          if (Array.isArray(sample) && sample.length >= 5 && normalizeCandle(sample)) {
-            if (node.length > bestCandles.length) bestCandles = node;
-          } else if (sample && typeof sample === 'object') {
-            if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
-              if (node.length > bestCandles.length) bestCandles = node;
-            } else if (
-              'indicator' in sample || 'event' in sample || 'title' in sample ||
-              'currency' in sample || 'impact' in sample || 'newsName' in sample ||
-              'actual' in sample || 'actualStr' in sample || 'newsTime' in sample
-            ) {
-              eventLists.push(node);
-            }
-          }
-          return;
-        }
-
-        for (const key of Object.keys(node)) {
-          walk(node[key], depth + 1);
-        }
-      }
-
-      walk(root, 0);
-      return { rawCandles: bestCandles, rawEvents: eventLists.flat() };
-    }
-
     function formatWib(unixSec) {
-      const d = new Date(unixSec * 1000);
       return new Intl.DateTimeFormat('sv-SE', {
         timeZone: 'Asia/Jakarta',
         year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit'
-      }).format(d) + ' WIB';
+      }).format(new Date(unixSec * 1000)) + ' WIB';
+    }
+
+    function formatShortDateWib(unixSec) {
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      }).format(new Date(unixSec * 1000));
     }
 
     function getMarketSessionWib(unixSec) {
-      const hourStr = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Asia/Jakarta',
-        hour: '2-digit',
-        hour12: false
-      }).format(new Date(unixSec * 1000));
-      const h = Number(hourStr);
+      const h = Number(new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false
+      }).format(new Date(unixSec * 1000)));
       if (h >= 19 && h <= 23) return '🔥 LONDON–NY OVERLAP';
       if (h >= 14 && h < 19) return '🇬🇧 SESI LONDON';
       if (h >= 0 && h < 4) return '🇺🇸 SESI NEW YORK';
@@ -702,28 +1224,17 @@
 
     function attachPriceLines(pos) {
       pos.entryLine = candleSeries.createPriceLine({
-        price: pos.entryPrice,
-        color: '#38bdf8',
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Solid,
-        axisLabelVisible: true,
+        price: pos.entryPrice, color: '#38bdf8', lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Solid, axisLabelVisible: true,
         title: `${pos.side} ${pos.lot}`
       });
       pos.tpLine = candleSeries.createPriceLine({
-        price: pos.tpPrice,
-        color: '#10b981',
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: 'TP'
+        price: pos.tpPrice, color: '#10b981', lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'TP'
       });
       pos.slLine = candleSeries.createPriceLine({
-        price: pos.slPrice,
-        color: '#ef4444',
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: 'SL'
+        price: pos.slPrice, color: '#ef4444', lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'SL'
       });
     }
 
@@ -759,60 +1270,98 @@
         attachPriceLines(cloned);
         return cloned;
       });
+      persistJournalNow(false);
     }
 
-    function resetAccountState(keepIndex = true) {
+    function resetOpenPositionsOnly() {
       stopPlayback();
       stopLiveMode();
       openPositions.forEach(clearPriceLines);
       openPositions = [];
-      closedTrades = [];
       stateHistoryStack = [];
-      balance = INITIAL_BALANCE;
-      peakEquity = INITIAL_BALANCE;
-      maxDrawdownPct = 0;
-      equityHistory = [INITIAL_BALANCE];
-      nextOrderId = 1;
-      if (!keepIndex && allCandles.length) {
-        currentIndex = Math.min(30, allCandles.length - 1);
+      if (allCandles.length) {
+        currentIndex = Math.min(20, allCandles.length - 1);
       }
       renderReplayState(true);
+      showToast('Posisi aktif direset (Jurnal tertutup tetap aman).');
     }
 
-    function applySelectedPeriod() {
-      const [sy, ey] = document.getElementById('periodSelect').value.split('-').map(Number);
-      const startSec = Math.floor(Date.UTC(sy, 0, 1, 0, 0, 0) / 1000);
-      const endSec = Math.floor(Date.UTC(ey, 11, 31, 23, 59, 59) / 1000);
+    function applySelectedDateRange(jumpToStart = true) {
+      if (!rawArchiveCandles.length) return;
+      stopPlayback();
+      stopLiveMode();
 
-      const filteredCandles = rawArchiveCandles.filter((c) => c.time >= startSec && c.time <= endSec);
-      allCandles = filteredCandles.length ? filteredCandles : [...rawArchiveCandles];
+      const startSec = Math.floor(Date.parse(`${appliedStartIso}T00:00:00Z`) / 1000);
+      const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59Z`) / 1000);
 
-      const minT = allCandles[0]?.time || startSec;
-      const maxT = allCandles[allCandles.length - 1]?.time || endSec;
-      const scopedEvents = rawArchiveEvents.filter((e) => e.time >= minT - 86400 && e.time <= maxT + 86400);
-      allEvents = scopedEvents.length ? scopedEvents : [...rawArchiveEvents];
+      const filtered = rawArchiveCandles.filter((c) => c.time >= startSec && c.time <= endSec);
+      if (!filtered.length) {
+        showToast('Tidak ada data candle pada rentang tanggal tersebut.', true);
+        return;
+      }
 
-      populateEventJumpDropdown();
-      resetAccountState(false);
+      allCandles = filtered;
+      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec - 86400 && e.time <= endSec + 86400);
+
+      populateMacroEventsUI();
+
+      openPositions.forEach(clearPriceLines);
+      openPositions = [];
+      stateHistoryStack = [];
+      if (jumpToStart) {
+        currentIndex = Math.min(18, allCandles.length - 1);
+      }
+      renderReplayState(true);
       setTimeout(() => chart.timeScale().fitContent(), 60);
     }
 
+    function populateMacroEventsUI() {
+      const sel = document.getElementById('eventJumpSelect');
+      const pillsBox = document.getElementById('macroPillsContainer');
+      const countLbl = document.getElementById('macroCountLabel');
+
+      countLbl.textContent = `📰 RILIS BERITA MAKRO TERVERIFIKASI PADA RENTANG INI (${allEvents.length} EVENT):`;
+
+      if (!allEvents.length) {
+        sel.innerHTML = '<option value="">Tidak ada jadwal NFP/CPI/Suku Bunga pada rentang ini</option>';
+        pillsBox.innerHTML = '<span style="font-size:11px;color:var(--muted);">Pilih rentang tahun/bulan lain untuk melihat rilis NFP, CPI, & Suku Bunga.</span>';
+        return;
+      }
+
+      sel.innerHTML = allEvents.map((ev, idx) => (
+        `<option value="${idx}">[${ev.category}] ${formatWib(ev.time)} • ${ev.title} (Act: ${ev.actual} / Fc: ${ev.forecast})</option>`
+      )).join('');
+
+      pillsBox.innerHTML = allEvents.map((ev, idx) => `
+        <button type="button" class="macro-pill" data-ev-idx="${idx}">
+          <div><span class="macro-cat">${ev.category}</span><strong>${ev.title}</strong></div>
+          <div style="color:var(--muted);font-size:10px;margin-top:2px;">
+            ${formatShortDateWib(ev.time)} WIB • Act: <strong style="color:#f8fafc;">${ev.actual}</strong> | Fc: ${ev.forecast}
+          </div>
+        </button>
+      `).join('');
+
+      pillsBox.querySelectorAll('[data-ev-idx]').forEach((btn) => {
+        btn.onclick = () => jumpToEventIndex(Number(btn.dataset.evIdx));
+      });
+    }
+
     async function loadMarketData() {
+      await hydratePersistentJournal();
+
       const clockEl = document.getElementById('simClock');
-      clockEl.textContent = 'Mengunduh data asli Dukascopy & Forex Factory...';
+      clockEl.textContent = 'Mengunduh data asli Dukascopy & Arsip Berita...';
 
       try {
-        const [stratRes, histRes] = await Promise.allSettled([
+        const [stratRes, newsRes] = await Promise.allSettled([
           fetch('/api/xau-strategy?startYear=2020&endYear=2026'),
-          fetch('/api/history')
+          fetch('/api/replay-news')
         ]);
 
         const stratJson = stratRes.status === 'fulfilled' && stratRes.value.ok ? await stratRes.value.json() : {};
-        const histJson = histRes.status === 'fulfilled' && histRes.value.ok ? await histRes.value.json() : {};
+        const newsJson = newsRes.status === 'fulfilled' && newsRes.value.ok ? await newsRes.value.json() : {};
 
-        const { rawCandles, rawEvents: stratEvents } = collectArraysFromPayload(stratJson);
-        const { rawEvents: histEvents } = collectArraysFromPayload(histJson);
-
+        const rawCandles = stratJson.candles || stratJson.ohlc || stratJson.bars || [];
         const cMap = new Map();
         for (const item of rawCandles) {
           const norm = normalizeCandle(item);
@@ -820,36 +1369,20 @@
         }
         rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
 
-        const eMap = new Map();
-        [...stratEvents, ...histEvents, ...(Array.isArray(histJson) ? histJson : [])]
-          .map(normalizeEvent)
-          .filter(Boolean)
-          .forEach((ev) => eMap.set(`${ev.time}-${ev.title}`, ev));
-
-        rawArchiveEvents = Array.from(eMap.values()).sort((a, b) => a.time - b.time);
+        const verifiedEvents = Array.isArray(newsJson.events) ? newsJson.events : [];
+        rawArchiveEvents = verifiedEvents.sort((a, b) => a.time - b.time);
 
         if (!rawArchiveCandles.length) {
           clockEl.textContent = 'Data OHLC kosong';
           return;
         }
 
-        applySelectedPeriod();
-        showToast(`Siap! ${allCandles.length} candle H4 & ${allEvents.length} jadwal berita dimuat.`);
+        applySelectedDateRange(true);
+        showToast(`Siap! ${allCandles.length} candle H4 & ${allEvents.length} berita makro dimuat.`);
       } catch (err) {
         clockEl.textContent = 'Gagal memuat data: ' + err.message;
         showToast('Gagal memuat data pasar: ' + err.message, true);
       }
-    }
-
-    function populateEventJumpDropdown() {
-      const sel = document.getElementById('eventJumpSelect');
-      if (!allEvents.length) {
-        sel.innerHTML = '<option value="">Tidak ada jadwal berita pada rentang ini</option>';
-        return;
-      }
-      sel.innerHTML = allEvents.map((ev, idx) => (
-        `<option value="${idx}">${formatWib(ev.time)} • ${ev.title} (Act: ${ev.actual} / Fc: ${ev.forecast})</option>`
-      )).join('');
     }
 
     function jumpToEventIndex(idx) {
@@ -862,12 +1395,12 @@
       stopLiveMode();
       let foundBar = allCandles.findIndex((c) => c.time >= ev.time);
       if (foundBar < 0) foundBar = allCandles.length - 1;
-      currentIndex = Math.max(5, foundBar - 3);
+      currentIndex = Math.max(3, foundBar - 3);
       stateHistoryStack = [];
       document.getElementById('eventJumpSelect').value = String(idx);
       renderReplayState(true);
       chart.timeScale().scrollToRealTime();
-      showToast(`Pra-Rilis (-3 H4): ${ev.title} (${formatWib(ev.time)})`);
+      showToast(`Pra-Rilis (-3 H4): [${ev.category}] ${ev.title} (${formatWib(ev.time)})`);
     }
 
     function jumpToNextNewsEvent() {
@@ -877,7 +1410,7 @@
       jumpToEventIndex(nextIdx >= 0 ? nextIdx : 0);
     }
 
-    // Non-overlapping Self-Scheduling Async Live Tick Engine
+    // Non-overlapping Live Engine
     async function runLiveCycle(mySeq) {
       if (!isLiveMode || mySeq !== liveSeq) return;
       const nowSec = Math.floor(Date.now() / 1000);
@@ -918,7 +1451,7 @@
             last.low = Math.min(last.low, livePrice);
             last.close = livePrice;
             currentIndex = allCandles.length - 1;
-            candleSeries.update(last); // Incremental update without resetting user zoom!
+            candleSeries.update(last);
           }
 
           evaluateOpenPositionsOnCandle(last);
@@ -947,11 +1480,12 @@
       btn.classList.add('active');
       btn.textContent = '⏹️ Stop';
       document.getElementById('modeLabel').textContent = 'LIVE:';
+      allCandles = [...rawArchiveCandles];
       currentIndex = Math.max(0, allCandles.length - 1);
       renderReplayState(true);
       chart.timeScale().scrollToRealTime();
       runLiveCycle(liveSeq);
-      showToast('Live Real-Time XAU/USD aktif (Bid/Ask institusional)');
+      showToast('Live Real-Time XAU/USD aktif');
     }
 
     function stopLiveMode() {
@@ -971,6 +1505,8 @@
 
     function evaluateOpenPositionsOnCandle(candle) {
       const stillOpen = [];
+      let anyClosed = false;
+
       for (const pos of openPositions) {
         let hitPrice = null;
         let reason = '';
@@ -979,7 +1515,6 @@
           const hitSl = candle.low <= pos.slPrice;
           const hitTp = candle.high >= pos.tpPrice;
           if (hitSl && hitTp) {
-            // Open-proximity intra-bar solver
             const distSl = Math.abs(candle.open - pos.slPrice);
             const distTp = Math.abs(candle.open - pos.tpPrice);
             if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
@@ -999,15 +1534,17 @@
         }
 
         if (hitPrice !== null) {
-          closePosition(pos, hitPrice, candle.time, reason, false);
+          closePosition(pos, hitPrice, candle.time, reason, false, false);
+          anyClosed = true;
         } else {
           stillOpen.push(pos);
         }
       }
       openPositions = stillOpen;
+      if (anyClosed) persistJournalNow(true);
     }
 
-    function closePosition(pos, exitPrice, exitTime, reason, removeFromArray = true) {
+    function closePosition(pos, exitPrice, exitTime, reason, removeFromArray = true, saveNow = true) {
       clearPriceLines(pos);
       const diff = pos.side === 'BUY' ? (exitPrice - pos.entryPrice) : (pos.entryPrice - exitPrice);
       const pips = Number((diff / PIP_SIZE).toFixed(1));
@@ -1032,6 +1569,9 @@
       if (removeFromArray) {
         openPositions = openPositions.filter((p) => p.id !== pos.id);
       }
+      if (saveNow) {
+        persistJournalNow(true);
+      }
     }
 
     function openMarketOrder(side) {
@@ -1043,7 +1583,6 @@
       const slPips = Math.max(10, Number(document.getElementById('slPipsInput').value || 200));
       const tpPips = Math.max(10, Number(document.getElementById('tpPipsInput').value || 400));
 
-      // Apply real Ask/Bid spread in Live Mode, exact close in Historical Replay
       const entryPrice = isLiveMode && latestQuote.ask && latestQuote.bid
         ? (side === 'BUY' ? latestQuote.ask : latestQuote.bid)
         : candle.close;
@@ -1075,7 +1614,7 @@
       if (isLiveMode) stopLiveMode();
       if (currentIndex >= allCandles.length - 1) {
         stopPlayback();
-        showToast('Mencapai candle terakhir.');
+        showToast('Mencapai akhir rentang tanggal.');
         return;
       }
       pushStateSnapshot();
@@ -1132,7 +1671,7 @@
         position: 'aboveBar',
         color: '#f59e0b',
         shape: 'arrowDown',
-        text: `${e.title.split(' ')[0]} (${e.actual})`
+        text: `${e.category} (${e.actual})`
       }));
       candleSeries.setMarkers(markers);
 
@@ -1147,7 +1686,7 @@
       if (activeNews.length) {
         const ev = activeNews[activeNews.length - 1];
         alertBox.style.display = 'block';
-        alertBox.innerHTML = `📰 <strong>RILIS BERITA (${formatWib(ev.time)}):</strong> ${ev.title} — Act: <strong>${ev.actual}</strong> | Fc: <strong>${ev.forecast}</strong> | Prev: <strong>${ev.previous}</strong>`;
+        alertBox.innerHTML = `📰 <strong>[${ev.category}] ${ev.title} (${formatWib(ev.time)}):</strong> Act: <strong>${ev.actual}</strong> | Fc: <strong>${ev.forecast}</strong> | Prev: <strong>${ev.previous}</strong>`;
       } else {
         alertBox.style.display = 'none';
       }
@@ -1197,7 +1736,7 @@
             if (pos) {
               pushStateSnapshot();
               const closePx = pos.side === 'BUY' ? sellPx : buyPx;
-              closePosition(pos, closePx, isLiveMode ? Math.floor(Date.now() / 1000) : currentCandle.time, 'MANUAL', true);
+              closePosition(pos, closePx, isLiveMode ? Math.floor(Date.now() / 1000) : currentCandle.time, 'MANUAL', true, true);
               updateHudAndPositions(currentCandle);
             }
           };
@@ -1241,7 +1780,7 @@
 
       const tbody = document.getElementById('closedTradesBody');
       if (!total) {
-        tbody.innerHTML = '<tr><td colspan="9" style="color:var(--muted);text-align:center;">Belum ada transaksi selesai pada sesi ini.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="color:var(--muted);text-align:center;">Belum ada transaksi selesai.</td></tr>';
       } else {
         tbody.innerHTML = closedTrades.map((t) => `
           <tr>
@@ -1261,7 +1800,6 @@
       drawEquityCurve();
     }
 
-    // High-DPI Retina Equity Curve
     function drawEquityCurve() {
       const canvas = document.getElementById('equityCanvas');
       const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -1313,7 +1851,7 @@
         const wins = closedTrades.filter((t) => t.pnl > 0).length;
         const winRate = totalTrades ? Number(((wins / totalTrades) * 100).toFixed(2)) : 0;
         const netPips = Number(closedTrades.reduce((a, t) => a + t.pips, 0).toFixed(1));
-        const period = document.getElementById('periodSelect').value;
+        const period = `${appliedStartIso} s/d ${appliedEndIso}`;
 
         const res = await fetch('/api/db-journal', {
           method: 'POST',
@@ -1325,7 +1863,7 @@
             winRate,
             netPips,
             notes: `Max DD: ${maxDrawdownPct.toFixed(2)}% | Akhir Balance: $${balance.toFixed(2)}`,
-            payload: { mode: isLiveMode ? 'live-realtime' : 'market-replay', closedTrades: closedTrades.slice(0, 30) }
+            payload: { mode: isLiveMode ? 'live-realtime' : 'market-replay', closedTrades: closedTrades.slice(0, 50) }
           })
         });
         const json = await res.json();
@@ -1351,7 +1889,6 @@
       showToast('Snapshot PNG diunduh!');
     }
 
-    // Preset Chip Bindings
     document.querySelectorAll('[data-lot]').forEach((chip) => {
       chip.onclick = () => {
         document.querySelectorAll('[data-lot]').forEach((c) => c.classList.remove('active'));
@@ -1400,18 +1937,34 @@
       if (!cur || !openPositions.length) return;
       pushStateSnapshot();
       const t = isLiveMode ? Math.floor(Date.now() / 1000) : cur.time;
-      [...openPositions].forEach((pos) => closePosition(pos, cur.close, t, 'CLOSE ALL', true));
+      [...openPositions].forEach((pos) => closePosition(pos, cur.close, t, 'CLOSE ALL', true, false));
+      persistJournalNow(true);
       updateHudAndPositions(cur);
-      showToast('Semua posisi ditutup.');
+      showToast('Semua posisi ditutup & disimpan permanen.');
     };
 
-    document.getElementById('periodSelect').onchange = applySelectedPeriod;
+    document.getElementById('clearJournalBtn').onclick = () => {
+      if (!closedTrades.length) return;
+      if (!confirm('Hapus seluruh riwayat jurnal transaksi tertutup dan kembalikan Balance ke $10,000?')) return;
+      closedTrades = [];
+      balance = INITIAL_BALANCE;
+      peakEquity = INITIAL_BALANCE;
+      maxDrawdownPct = 0;
+      equityHistory = [INITIAL_BALANCE];
+      nextOrderId = 1;
+      localStorage.removeItem(STORAGE_KEY);
+      const cur = allCandles[currentIndex];
+      if (cur) updateHudAndPositions(cur);
+      document.getElementById('persistStatusBadge').textContent = '💾 Tersimpan (0 Trade)';
+      showToast('Jurnal transaksi dibersihkan.');
+    };
+
     document.getElementById('eventJumpSelect').onchange = (e) => {
       if (e.target.value !== '') jumpToEventIndex(Number(e.target.value));
     };
     document.getElementById('nextNewsBtn').onclick = jumpToNextNewsEvent;
     document.getElementById('liveModeBtn').onclick = toggleLiveMode;
-    document.getElementById('resetSessionBtn').onclick = () => resetAccountState(false);
+    document.getElementById('resetPosBtn').onclick = resetOpenPositionsOnly;
     document.getElementById('stepNextBtn').onclick = stepForward;
     document.getElementById('stepBackBtn').onclick = stepBackward;
     document.getElementById('playPauseBtn').onclick = togglePlay;
@@ -1423,6 +1976,7 @@
     document.getElementById('saveNeonBtn').onclick = saveReplayToNeon;
     document.getElementById('snapReplayBtn').onclick = takeReplaySnapshot;
 
+    initCalendarSelects();
     loadMarketData();
   </script>
 </body>
