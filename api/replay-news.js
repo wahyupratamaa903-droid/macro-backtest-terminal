@@ -1,10 +1,8 @@
 import fs from 'fs';
-import * as modSource0 from "./_data/ff-verified-2007-2025.js";
-const rawSource0 = modSource0.default || modSource0;
-const rawSource1 = JSON.parse(fs.readFileSync(new URL("./_data/ff-verified-2007-2025.json", import.meta.url), 'utf8'));
 
-const ALL_RAW_SOURCES = [rawSource0, rawSource1];
-const BUNDLED_FILES = ["api/_data/ff-verified-2007-2025.js","api/_data/ff-verified-2007-2025.json"];
+const RAW_ARCHIVE = JSON.parse(
+  fs.readFileSync(new URL('./_data/ff-verified-2007-2025.json', import.meta.url), 'utf8')
+);
 
 const MONTHS_MAP = {
   jan: 0, januari: 0, january: 0,
@@ -34,7 +32,7 @@ function parseTimeParts(rawTime) {
 }
 
 function parseTimestampSec(ev, fallbackDateKey = '') {
-  const raw = ev.timestamp ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.iso ?? ev.datetime ?? ev.ts;
+  const raw = ev.timestamp ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.iso ?? ev.datetime ?? ev.ts ?? ev.unix;
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 1e8) {
     return raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
   }
@@ -53,7 +51,7 @@ function parseTimestampSec(ev, fallbackDateKey = '') {
     return Math.floor((Date.UTC(Number(ev.year), Number(ev.month) - 1, Number(ev.day), hh, mm) - tzOffsetMs) / 1000);
   }
 
-  const dateStr = String(ev.date || ev.releaseDate || ev.day || ev.tanggal || fallbackDateKey || ev.time || '').trim();
+  const dateStr = String(ev.date || ev.dateWib || ev.releaseDate || ev.day || ev.tanggal || fallbackDateKey || ev.time || '').trim();
   const { hh, mm, isWib } = parseTimeParts(ev.timeWib ?? ev.time ?? ev.wib ?? ev.hour);
   const tzOffsetMs = isWib ? 7 * 3600 * 1000 : -5 * 3600 * 1000;
 
@@ -100,31 +98,21 @@ function classifyMacroCategory(title) {
   return null;
 }
 
-function isEventLike(obj) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
-  return Boolean(
-    obj.indicator ?? obj.event ?? obj.title ?? obj.newsName ?? obj.news ?? obj.name ??
-    obj.actual ?? obj.actualStr ?? obj.forecast ?? obj.forecastStr
-  );
-}
-
-function flattenRecords(input, out = [], inheritedKey = '', depth = 0) {
-  if (!input || depth > 6) return out;
-  if (Array.isArray(input)) {
-    for (const item of input) {
-      if (isEventLike(item)) out.push({ ...item, _parentKey: inheritedKey });
-      else flattenRecords(item, out, inheritedKey, depth + 1);
+function collectAllObjects(node, out = [], inheritedKey = '', depth = 0) {
+  if (!node || depth > 7) return out;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectAllObjects(item, out, inheritedKey, depth + 1);
     }
     return out;
   }
-  if (typeof input === 'object') {
-    if (isEventLike(input)) {
-      out.push({ ...input, _parentKey: inheritedKey });
-      return out;
-    }
-    for (const [k, val] of Object.entries(input)) {
-      const nextKey = /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/.test(k) ? k : inheritedKey;
-      flattenRecords(val, out, nextKey, depth + 1);
+  if (typeof node === 'object') {
+    out.push({ ...node, _parentKey: inheritedKey });
+    for (const [k, val] of Object.entries(node)) {
+      if (val && typeof val === 'object') {
+        const nextKey = /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/.test(k) ? k : inheritedKey;
+        collectAllObjects(val, out, nextKey, depth + 1);
+      }
     }
   }
   return out;
@@ -135,21 +123,23 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
 
   try {
-    const records = flattenRecords(ALL_RAW_SOURCES);
+    const records = collectAllObjects(RAW_ARCHIVE);
     const dedup = new Map();
 
     for (const ev of records) {
-      const currency = String(ev.currency || ev.country || 'USD').toUpperCase();
+      const currency = String(ev.currency || ev.country || 'USD').trim().toUpperCase();
       if (currency && !['USD', 'US', 'USA', 'UNITED STATES', 'AMERIKA SERIKAT'].includes(currency)) continue;
 
       const title = ev.indicator ?? ev.event ?? ev.title ?? ev.newsName ?? ev.news ?? ev.name;
+      if (typeof title !== 'string') continue;
+
       const category = classifyMacroCategory(title);
       if (!category) continue;
 
       const time = parseTimestampSec(ev, ev._parentKey);
       if (!time) continue;
 
-      const key = `${time}-${String(title).trim().toLowerCase()}`;
+      const key = `${time}-${title.trim().toLowerCase()}`;
       if (!dedup.has(key)) {
         const rawImp = String(ev.impact || 'HIGH').toUpperCase();
         const impact = rawImp.includes('LOW') ? 'LOW' : rawImp.includes('MED') ? 'MEDIUM' : 'HIGH';
@@ -157,7 +147,7 @@ export default async function handler(req, res) {
           time,
           category,
           impact,
-          title: String(title).trim(),
+          title: title.trim(),
           actual: ev.actualStr ?? ev.actual ?? '-',
           forecast: ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '-',
           previous: ev.previousStr ?? ev.previous ?? '-',
@@ -175,8 +165,6 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      bundledFiles: BUNDLED_FILES,
-      rawCount: records.length,
       count: events.length,
       events
     });
