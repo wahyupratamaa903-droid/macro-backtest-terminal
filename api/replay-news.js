@@ -28,20 +28,27 @@ function mapCategory(code, title) {
   return null;
 }
 
-// Koreksi tanggal WIB (14:00 EDT hari Rabu = 01:00 WIB hari Kamis) & angka Fed Funds Rate era <0.25%
+function addOneDayIso(dateIso) {
+  const ms = Date.parse(`${dateIso}T12:00:00Z`);
+  if (!Number.isFinite(ms)) return dateIso;
+  return new Date(ms + 86400 * 1000).toISOString().slice(0, 10);
+}
+
+// Selaraskan seluruh tanggal WIB rilis Fed Funds Rate (Rabu 14:00 ET -> Kamis 01:00/02:00 WIB) & angka <0.25%
 function applyVerifiedRatePatch(dateIso, timeWib, category, actual, forecast, previous) {
   let fixedDate = dateIso;
   let act = actual;
   let fc = forecast;
   let prev = previous;
 
-  if (category === 'SUKU BUNGA') {
-    // 29 Apr 2020 (Rabu 14:00 EDT) -> 30 Apr 2020 (Kamis 01:00 WIB)
-    if (fixedDate === '2020-04-29' && timeWib.startsWith('01:')) {
-      fixedDate = '2020-04-30';
+  if (category === 'SUKU BUNGA' && /^\d{4}-\d{2}-\d{2}$/.test(fixedDate)) {
+    // Jika jam WIB 01:00/02:00 tetapi tanggal masih hari Rabu (UTC day === 3), geser +1 hari ke Kamis WIB
+    const dayOfWeek = new Date(`${fixedDate}T12:00:00Z`).getUTCDay();
+    if (dayOfWeek === 3 && (timeWib.startsWith('01:') || timeWib.startsWith('02:')) && fixedDate !== '2008-10-08') {
+      fixedDate = addOneDayIso(fixedDate);
     }
 
-    // Lengkapi angka Fed Funds Rate (<0.25%) pada arsip Forex Factory era ZIRP
+    // Lengkapi angka Fed Funds Rate (<0.25%) yang terpotong tanda '<' pada arsip Forex Factory
     if (fixedDate === '2008-12-17') {
       if (act === '-') act = '<0.25%';
       if (fc === '-') fc = '0.5%';
@@ -90,6 +97,9 @@ function normalizeVerifiedRow(ev) {
     cleanVal(ev.previous ?? ev.previousStr)
   );
 
+  // Hapus jika seluruh data angka tidak ada di berita asli
+  if (act === '-' && fc === '-' && prev === '-') return null;
+
   let time = 0;
   if (/^\d{4}-\d{2}-\d{2}$/.test(fixedDate)) {
     const parsed = Date.parse(`${fixedDate}T${hhmm}:00+07:00`);
@@ -108,7 +118,6 @@ function normalizeVerifiedRow(ev) {
     actual: act,
     forecast: fc,
     previous: prev,
-    note: '',
     country: 'Amerika Serikat'
   };
 }
@@ -124,7 +133,8 @@ export default async function handler(req, res) {
     for (const row of baseRows) {
       const norm = normalizeVerifiedRow(row);
       if (norm) {
-        dedup.set(`${norm.time}-${norm.title.toLowerCase()}`, norm);
+        // Deduplikasi per waktu rilis & kategori agar tidak pernah ganda
+        dedup.set(`${norm.time}-${norm.category}`, norm);
       }
     }
 
@@ -134,7 +144,7 @@ export default async function handler(req, res) {
         for (const row of extra2026) {
           const norm = normalizeVerifiedRow(row);
           if (norm) {
-            dedup.set(`${norm.time}-${norm.title.toLowerCase()}`, norm);
+            dedup.set(`${norm.time}-${norm.category}`, norm);
           }
         }
       }
@@ -149,7 +159,6 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      archiveTotal: baseRows.length,
       count: events.length,
       events
     });

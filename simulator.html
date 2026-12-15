@@ -1362,6 +1362,10 @@
       }
       const title = ev.title ?? ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name;
       if (!t || !title) return null;
+      const chkAct = String(ev.actualStr ?? ev.actual ?? '').trim();
+      const chkFc = String(ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '').trim();
+      const chkPrev = String(ev.previousStr ?? ev.previous ?? '').trim();
+      if ((!chkAct || chkAct === '-') && (!chkFc || chkFc === '-') && (!chkPrev || chkPrev === '-')) return null;
       const rawImp = String(ev.impact || 'HIGH').toUpperCase();
       const impact = rawImp.includes('LOW') ? 'LOW' : rawImp.includes('MED') ? 'MEDIUM' : 'HIGH';
       return {
