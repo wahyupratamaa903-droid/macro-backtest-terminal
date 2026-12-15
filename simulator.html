@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>XAUUSD Real-Time & Market Replay Pro — Macro Backtest Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -896,6 +896,213 @@
   }
   .share-stat-cell span { display: block; font-size: 10px; color: #9ca3af; }
   .share-stat-cell strong { font-size: 13px; color: #f8fafc; font-family: 'JetBrains Mono', monospace; }
+</style>
+<style id="adaptiveDeviceStyles">
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  /* Tombol indikator & switch mode perangkat di header */
+  .device-mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(30, 41, 59, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #38bdf8;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .device-mode-pill:hover {
+    border-color: #f59e0b;
+    color: #fbbf24;
+  }
+
+  /* === MODE HP / MOBILE (Otomatis untuk layar <= 820px atau pilihan Mode HP) === */
+  html[data-device="mobile"],
+  html[data-device="mobile"] body {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden !important;
+    margin: 0;
+    padding: 0;
+  }
+
+  html[data-device="mobile"] .wrap,
+  html[data-device="mobile"] .container,
+  html[data-device="mobile"] main,
+  html[data-device="mobile"] section,
+  html[data-device="mobile"] .card,
+  html[data-device="mobile"] .panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  html[data-device="mobile"] .wrap {
+    padding: 8px 10px 24px 10px !important;
+  }
+
+  /* Header & Navigasi Atas Rapi di HP */
+  html[data-device="mobile"] header,
+  html[data-device="mobile"] .topbar,
+  html[data-device="mobile"] .nav-bar {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  /* Cegah dropdown berita & kartu berita mendorong lebar halaman */
+  html[data-device="mobile"] select,
+  html[data-device="mobile"] input {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  html[data-device="mobile"] #eventJumpSelect {
+    width: 100% !important;
+    font-size: 12px !important;
+    text-overflow: ellipsis;
+  }
+  html[data-device="mobile"] #macroPillsContainer {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Tinggi Chart Optimal di HP agar Chart + Play + BUY/SELL muat 1 layar */
+  html[data-device="mobile"] #chartContainer,
+  html[data-device="mobile"] #tvChartContainer,
+  html[data-device="mobile"] .chart-box {
+    width: 100% !important;
+    height: 285px !important;
+    min-height: 260px !important;
+  }
+
+  /* Bar Kontrol Replay (-1, Play, +1 Candle, Speed) */
+  html[data-device="mobile"] .replay-controls,
+  html[data-device="mobile"] .controls-row,
+  html[data-device="mobile"] .playback-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .replay-controls button,
+  html[data-device="mobile"] .playback-bar button {
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+  }
+
+  /* KUNCI UTAMA: Baris Tombol BUY & SELL Selalu 50% : 50% Muat di Layar HP */
+  html[data-device="mobile"] .adaptive-order-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+    width: 100% !important;
+    margin: 8px 0 !important;
+  }
+  html[data-device="mobile"] #buyBtn,
+  html[data-device="mobile"] #sellBtn {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 44px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 8px !important;
+    white-space: nowrap !important;
+  }
+
+  /* Grid Dashboard Utama di HP ditumpuk 1 kolom vertikal */
+  html[data-device="mobile"] .adaptive-main-grid {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+    width: 100% !important;
+  }
+
+  /* Kartu Balance / Equity / Floating 3 kolom pas layar HP */
+  html[data-device="mobile"] .adaptive-metrics-3col {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .adaptive-metrics-3col > div {
+    padding: 8px 6px !important;
+    min-width: 0 !important;
+  }
+  html[data-device="mobile"] .adaptive-metrics-3col strong,
+  html[data-device="mobile"] .adaptive-metrics-3col .val {
+    font-size: 12px !important;
+  }
+
+  /* Input Lot Size, SL (Pips), TP (Pips) 3 kolom pas layar HP */
+  html[data-device="mobile"] .adaptive-inputs-3col {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .adaptive-inputs-3col label {
+    font-size: 10px !important;
+  }
+  html[data-device="mobile"] .adaptive-inputs-3col input {
+    width: 100% !important;
+    padding: 7px 6px !important;
+    font-size: 12.5px !important;
+  }
+
+  /* Tombol Preset Lot & RR wrap rapi */
+  html[data-device="mobile"] .adaptive-presets-wrap {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .adaptive-presets-wrap button {
+    flex: 1 1 auto !important;
+    padding: 6px 7px !important;
+    font-size: 11px !important;
+  }
+
+  /* Isolasi scroll horizontal khusus untuk tabel jurnal trade */
+  html[data-device="mobile"] .adaptive-table-scroll {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  html[data-device="mobile"] .adaptive-table-scroll table {
+    min-width: 540px;
+    font-size: 11.5px;
+  }
+
+  /* === MODE KOMPUTER / DESKTOP (Layar >= 821px) === */
+  html[data-device="desktop"] .wrap {
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 14px 20px 32px 20px;
+  }
+  html[data-device="desktop"] .adaptive-order-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 12px !important;
+    width: 100% !important;
+    margin: 10px 0 !important;
+  }
+  html[data-device="desktop"] .adaptive-main-grid {
+    display: grid !important;
+    grid-template-columns: 1.15fr 0.85fr !important;
+    gap: 14px !important;
+    align-items: start;
+  }
 </style>
 </head>
 <body>
@@ -3489,6 +3696,152 @@ Lihat grafik & jurnal lengkap:`;
     document.addEventListener('DOMContentLoaded', initSessionIsolation);
   } else {
     initSessionIsolation();
+  }
+})();
+</script>
+<script id="adaptiveDeviceEngine">
+(function () {
+  const MODE_PREF_KEY = 'xau_replay_device_mode_v1'; // 'auto' | 'mobile' | 'desktop'
+  let userPref = 'auto';
+  try {
+    userPref = localStorage.getItem(MODE_PREF_KEY) || 'auto';
+  } catch (_) {}
+
+  function detectDeviceType() {
+    if (userPref === 'mobile' || userPref === 'desktop') return userPref;
+    const w = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const isTouchPhone = /Android|iPhone|iPod|Windows Phone|Mobile/i.test(navigator.userAgent || '');
+    if (w <= 820 || (isTouchPhone && w <= 920)) return 'mobile';
+    return 'desktop';
+  }
+
+  function tagAdaptiveContainers() {
+    // 1. Tandai baris pembungkus tombol BUY & SELL
+    const buyBtn = document.getElementById('buyBtn');
+    const sellBtn = document.getElementById('sellBtn');
+    if (buyBtn && sellBtn && buyBtn.parentElement) {
+      buyBtn.parentElement.classList.add('adaptive-order-row');
+      // Pastikan tombol SELL memiliki teks yang jelas jika kosong
+      if (!sellBtn.textContent.trim()) {
+        sellBtn.textContent = '🔴 SELL';
+      }
+    }
+
+    // 2. Tandai grid 2 kolom utama (Parameter Risiko & Analitik Performa)
+    const riskHeading = Array.from(document.querySelectorAll('h2, h3, div, span')).find(
+      (el) => el.children.length === 0 && /PARAMETER RISIKO/i.test(el.textContent || '')
+    );
+    if (riskHeading) {
+      const riskCard = riskHeading.closest('.card, .panel, section, div[style*="border"]') || riskHeading.parentElement;
+      if (riskCard && riskCard.parentElement && riskCard.parentElement.children.length >= 2) {
+        riskCard.parentElement.classList.add('adaptive-main-grid');
+      }
+
+      // Cari baris BALANCE / EQUITY / FLOATING di dalam panel risiko
+      if (riskCard) {
+        riskCard.querySelectorAll('div').forEach((box) => {
+          const txt = box.textContent || '';
+          if (box.children.length === 3 && /BALANCE/i.test(txt) && /EQUITY/i.test(txt) && /FLOATING/i.test(txt)) {
+            box.classList.add('adaptive-metrics-3col');
+          }
+          if (box.children.length === 3 && /LOT SIZE/i.test(txt) && /SL/i.test(txt) && /TP/i.test(txt)) {
+            box.classList.add('adaptive-inputs-3col');
+          }
+          if (box.querySelectorAll('button').length >= 4 && /0\.01\s*Lot/i.test(txt)) {
+            box.classList.add('adaptive-presets-wrap');
+          }
+        });
+      }
+    }
+
+    // 3. Bungkus semua <table> jurnal dengan wadah scroll horizontal terisolasi
+    document.querySelectorAll('table').forEach((tbl) => {
+      if (tbl.parentElement && !tbl.parentElement.classList.contains('adaptive-table-scroll')) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'adaptive-table-scroll';
+        tbl.parentNode.insertBefore(wrapper, tbl);
+        wrapper.appendChild(tbl);
+      }
+    });
+  }
+
+  function injectDeviceSwitchButton() {
+    if (document.getElementById('deviceModeSwitchBtn')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'deviceModeSwitchBtn';
+    btn.className = 'device-mode-pill';
+    btn.title = 'Ketuk untuk ganti tampilan Otomatis / Mode HP / Mode Komputer';
+    btn.onclick = () => {
+      userPref = userPref === 'auto' ? 'mobile' : (userPref === 'mobile' ? 'desktop' : 'auto');
+      try { localStorage.setItem(MODE_PREF_KEY, userPref); } catch (_) {}
+      applyAdaptiveLayout();
+      if (typeof showToast === 'function') {
+        const label = userPref === 'auto'
+          ? `🔄 Tampilan Otomatis (${detectDeviceType() === 'mobile' ? 'Mode HP' : 'Mode Komputer'})`
+          : (userPref === 'mobile' ? '📱 Tampilan Khusus HP Aktif' : '💻 Tampilan Komputer / PC Aktif');
+        showToast(label);
+      }
+    };
+
+    // Sisipkan di header atas atau di samping status cloud sync
+    const headerRow = document.querySelector('header, .topbar, .nav-bar') || document.getElementById('cloudSyncStatus')?.parentElement;
+    if (headerRow) {
+      headerRow.appendChild(btn);
+    }
+  }
+
+  function updateSwitchButtonLabel(activeMode) {
+    const btn = document.getElementById('deviceModeSwitchBtn');
+    if (!btn) return;
+    if (userPref === 'auto') {
+      btn.textContent = activeMode === 'mobile' ? '📱 Auto: HP' : '💻 Auto: PC';
+    } else if (userPref === 'mobile') {
+      btn.textContent = '📱 Mode HP';
+    } else {
+      btn.textContent = '💻 Mode PC';
+    }
+  }
+
+  function syncChartDimensions(activeMode) {
+    const chartEl = document.getElementById('chartContainer') || document.getElementById('tvChartContainer');
+    if (!chartEl) return;
+    const targetH = activeMode === 'mobile' ? 285 : 440;
+    chartEl.style.height = targetH + 'px';
+    if (typeof chart !== 'undefined' && chart && typeof chart.resize === 'function') {
+      try {
+        chart.resize(chartEl.clientWidth || window.innerWidth - 24, targetH);
+      } catch (_) {}
+    }
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  function applyAdaptiveLayout() {
+    const mode = detectDeviceType();
+    document.documentElement.setAttribute('data-device', mode);
+    tagAdaptiveContainers();
+    injectDeviceSwitchButton();
+    updateSwitchButtonLabel(mode);
+    setTimeout(() => syncChartDimensions(mode), 80);
+  }
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const mode = detectDeviceType();
+      if (document.documentElement.getAttribute('data-device') !== mode) {
+        applyAdaptiveLayout();
+      } else {
+        updateSwitchButtonLabel(mode);
+      }
+    }, 150);
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyAdaptiveLayout);
+  } else {
+    applyAdaptiveLayout();
   }
 })();
 </script>
