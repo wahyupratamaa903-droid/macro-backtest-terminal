@@ -1670,14 +1670,8 @@
 
     function findCandleIndexForEvent(candles, evTime) {
       if (!candles || !candles.length) return -1;
-      for (let i = candles.length - 1; i >= 0; i--) {
-        const cTime = candles[i].time;
-        if (cTime <= evTime) {
-          if (evTime - cTime < 14400) return i;
-          return Math.min(candles.length - 1, i + 1);
-        }
-      }
-      return 0;
+      const idx = candles.findIndex((c) => c.time >= evTime);
+      return idx >= 0 ? idx : candles.length - 1;
     }
 
     function jumpToEventIndex(idx) {
@@ -2005,8 +1999,8 @@
       const visible = allCandles.slice(0, currentIndex + 1);
       if (!visible.length) { layer.innerHTML = ''; return; }
 
-      const maxTime = visible[visible.length - 1].time + 14400;
-      const revealed = allEvents.filter((e) => e.time < maxTime);
+      const maxTime = visible[visible.length - 1].time;
+      const revealed = allEvents.filter((e) => e.time <= maxTime);
       if (!revealed.length) { layer.innerHTML = ''; return; }
 
       // Kelompokkan berita ke candle H4 pemilik rentang waktu rilis [c.time, c.time + 14400)
@@ -2059,7 +2053,7 @@
       }
 
       const candleEndLimit = currentCandle.time + 14400;
-      const revealedEvents = allEvents.filter((e) => e.time < candleEndLimit);
+      const revealedEvents = allEvents.filter((e) => e.time <= currentCandle.time);
       const markers = revealedEvents.slice(-30).map((e) => {
         const bIdx = findCandleIndexForEvent(visible, e.time);
         const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
@@ -2079,12 +2073,20 @@
         document.getElementById('simPrice').textContent = `XAUUSD: ${currentCandle.close.toFixed(2)}`;
       }
 
-      const activeNews = revealedEvents.filter((e) => e.time >= currentCandle.time && e.time < candleEndLimit);
+      const justReleased = revealedEvents.filter((e) => currentCandle.time - e.time >= 0 && currentCandle.time - e.time <= 14400);
+      const upcomingInBar = allEvents.filter((e) => e.time > currentCandle.time && e.time < candleEndLimit);
       const alertBox = document.getElementById('newsAlertBox');
-      if (activeNews.length) {
-        const ev = activeNews[activeNews.length - 1];
+
+      if (justReleased.length) {
+        const ev = justReleased[justReleased.length - 1];
         alertBox.style.display = 'block';
-        alertBox.innerHTML = `📰 <strong>[${ev.category}] ${ev.title} (${formatWib(ev.time)}):</strong> Act: <strong>${ev.actual}</strong> | Fc: <strong>${ev.forecast}</strong> | Prev: <strong>${ev.previous}</strong>`;
+        alertBox.style.borderColor = 'rgba(245, 158, 11, 0.55)';
+        alertBox.innerHTML = `📰 <strong>RILIS ${formatWib(ev.time)}: [${ev.category}] ${ev.title}</strong> • Act: <strong>${ev.actual}</strong> | Fc: ${ev.forecast} | Prev: ${ev.previous}`;
+      } else if (upcomingInBar.length) {
+        const ev = upcomingInBar[0];
+        alertBox.style.display = 'block';
+        alertBox.style.borderColor = 'rgba(56, 189, 248, 0.55)';
+        alertBox.innerHTML = `⏳ <strong>BELUM RILIS (Jadwal ${formatWib(ev.time)}):</strong> [${ev.category}] ${ev.title} • Consensus: <strong>${ev.forecast}</strong> | Previous: <strong>${ev.previous}</strong>`;
       } else {
         alertBox.style.display = 'none';
       }
@@ -2098,8 +2100,8 @@
 
       const buyPx = isLiveMode && latestQuote.ask ? latestQuote.ask : currentCandle.close;
       const sellPx = isLiveMode && latestQuote.bid ? latestQuote.bid : currentCandle.close;
-      document.getElementById('buyPriceTag').textContent = `@ ${buyPx.toFixed(2)}`;
-      document.getElementById('sellPriceTag').textContent = `@ ${sellPx.toFixed(2)}`;
+      document.getElementById('buyPriceTag').textContent = `${buyPx.toFixed(2)}`;
+      document.getElementById('sellPriceTag').textContent = `${sellPx.toFixed(2)}`;
 
       let floatingUsd = 0;
       const openListEl = document.getElementById('openPositionsList');
