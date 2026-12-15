@@ -644,54 +644,70 @@
     }
   </style>
 <style id="sessionIsolationStyles">
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .wrap {
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
   .session-bar-card {
     background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(9, 14, 26, 0.98));
-    border: 1px solid rgba(245, 158, 11, 0.32);
+    border: 1px solid rgba(245, 158, 11, 0.35);
     border-radius: 12px;
     padding: 11px 12px;
     margin-bottom: 12px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
   }
   .session-top-row {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 8px;
-    align-items: center;
-    justify-content: space-between;
+    width: 100%;
   }
   .session-select-wrap {
-    flex: 1 1 220px;
+    width: 100%;
     min-width: 0;
   }
   .session-select-wrap select {
     width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     background: #060a12;
     color: #f8fafc;
-    border: 1px solid rgba(148, 163, 184, 0.3);
+    border: 1px solid rgba(148, 163, 184, 0.32);
     border-radius: 8px;
-    padding: 8px 10px;
+    padding: 9px 10px;
     font-size: 12.5px;
     font-weight: 700;
+    text-overflow: ellipsis;
   }
   .session-btn-group {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 1.35fr 0.85fr 1fr 0.55fr;
     gap: 6px;
-    align-items: center;
+    width: 100%;
   }
   .s-btn {
-    background: rgba(30, 41, 59, 0.9);
+    background: rgba(30, 41, 59, 0.92);
     color: #e2e8f0;
     border: 1px solid rgba(148, 163, 184, 0.25);
     border-radius: 8px;
-    padding: 7px 10px;
+    padding: 8px 6px;
     font-size: 11.5px;
     font-weight: 700;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
     white-space: nowrap;
+    min-width: 0;
   }
   .s-btn:hover { border-color: #f59e0b; color: #fff; }
   .s-btn-gold {
@@ -718,21 +734,18 @@
   .chart-shield-tag {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
+    gap: 4px;
+    padding: 3px 8px;
     border-radius: 999px;
     font-weight: 700;
-    font-size: 10.5px;
+    font-size: 10px;
     border: 1px solid rgba(16, 185, 129, 0.4);
     background: rgba(16, 185, 129, 0.12);
     color: #34d399;
   }
   .cloud-sync-tag {
     color: #94a3b8;
-    font-size: 10.5px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    font-size: 10px;
   }
   .share-readonly-banner {
     display: none;
@@ -755,30 +768,30 @@
     position: fixed;
     inset: 0;
     z-index: 9998;
-    background: rgba(10, 12, 16, 0.78);
+    background: rgba(10, 12, 16, 0.8);
     backdrop-filter: blur(2px);
     display: none;
     align-items: center;
     justify-content: center;
     padding: 14px;
+    box-sizing: border-box;
   }
   .iso-modal-backdrop.open { display: flex; }
   .mfb-modal-box {
     width: 100%;
-    max-width: 410px;
+    max-width: 400px;
     background: #23262d;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 6px;
     color: #e2e8f0;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
     overflow: hidden;
-    font-family: inherit;
   }
   .mfb-modal-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 20px;
+    padding: 15px 18px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
   .mfb-modal-title {
@@ -796,28 +809,24 @@
     cursor: pointer;
     padding: 4px;
   }
-  .mfb-close-x:hover { color: #e2e8f0; }
   .mfb-modal-body {
-    padding: 18px 20px 8px 20px;
+    padding: 16px 18px 6px 18px;
   }
   .mfb-field {
-    margin-bottom: 16px;
+    margin-bottom: 15px;
   }
   .mfb-field label {
     display: block;
     font-size: 12.5px;
     font-weight: 500;
     color: #d1d5db;
-    margin-bottom: 7px;
+    margin-bottom: 6px;
   }
-  .mfb-req {
-    color: #ef4444;
-    margin-left: 2px;
-  }
+  .mfb-req { color: #ef4444; margin-left: 2px; }
   .mfb-input, .mfb-select {
     width: 100%;
     box-sizing: border-box;
-    height: 42px;
+    height: 41px;
     background: #1b1e24;
     border: 1px solid rgba(255, 255, 255, 0.1);
     color: #e5e7eb;
@@ -825,15 +834,9 @@
     padding: 0 12px;
     font-size: 13.5px;
     outline: none;
-    transition: border-color 0.15s ease;
   }
-  .mfb-input::placeholder { color: #6b7280; }
-  .mfb-input:focus, .mfb-select:focus {
-    border-color: #f59e0b;
-  }
-  .mfb-input.invalid {
-    border-color: #ef4444;
-  }
+  .mfb-input:focus, .mfb-select:focus { border-color: #f59e0b; }
+  .mfb-input.invalid { border-color: #ef4444; }
   .mfb-select {
     appearance: none;
     -webkit-appearance: none;
@@ -855,7 +858,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 10px;
-    padding: 14px 20px;
+    padding: 13px 18px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     background: #23262d;
   }
@@ -864,24 +867,21 @@
     color: #e5e7eb;
     border: none;
     border-radius: 4px;
-    padding: 9px 18px;
+    padding: 9px 16px;
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
   }
-  .mfb-btn-cancel:hover { background: #434852; }
   .mfb-btn-submit {
     background: #f59e0b;
     color: #ffffff;
     border: none;
     border-radius: 4px;
-    padding: 9px 18px;
+    padding: 9px 16px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
   }
-  .mfb-btn-submit:hover { background: #d97706; }
-
   .share-report-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -1002,7 +1002,7 @@
       </div>
     </div>
 
-    <!-- Modal Buat Backtest (Gaya Gambar 2) -->
+    <!-- Modal Buat Backtest -->
     <div class="iso-modal-backdrop" id="sessionFormModal">
       <div class="mfb-modal-box">
         <div class="mfb-modal-header">
@@ -1027,8 +1027,8 @@
               <option value="custom">Kustom (Pilih tanggal)</option>
             </select>
             <div class="mfb-custom-row" id="customDateRangeRow">
-              <input type="date" class="mfb-input" id="sessionCustomStartInput" value="2020-01-01" />
-              <input type="date" class="mfb-input" id="sessionCustomEndInput" value="2020-12-31" />
+              <input type="date" class="mfb-input" id="sessionCustomStartInput" value="2021-01-01" />
+              <input type="date" class="mfb-input" id="sessionCustomEndInput" value="2021-12-31" />
             </div>
           </div>
           <div class="mfb-field" id="sessionInitBalField">
@@ -2758,7 +2758,157 @@
 
     initCalendarSelects();
     loadMarketData();
-  </script>
+  
+// === INTERNAL SESSION ISOLATION BRIDGE ===
+window.__XAU_SIM_BRIDGE__ = {
+  getState() {
+    const bal = (typeof balance !== 'undefined') ? Number(balance)
+      : (typeof accountBalance !== 'undefined') ? Number(accountBalance) : 10000;
+    const initBal = (typeof initialBalance !== 'undefined') ? Number(initialBalance)
+      : (typeof startBalance !== 'undefined') ? Number(startBalance) : 10000;
+    const trades = (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
+      : (typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) ? tradeHistory : [];
+    const openPos = (typeof openPositions !== 'undefined' && Array.isArray(openPositions)) ? openPositions : [];
+    return {
+      balance: bal,
+      initialBalance: initBal,
+      closedTrades: JSON.parse(JSON.stringify(trades)),
+      openPositions: openPos.map((p) => {
+        const clean = {};
+        for (const [k, v] of Object.entries(p)) {
+          if (typeof v !== 'object' || v === null) clean[k] = v;
+        }
+        return clean;
+      }),
+      appliedStartIso: (typeof appliedStartIso !== 'undefined') ? appliedStartIso : '2020-01-01',
+      appliedEndIso: (typeof appliedEndIso !== 'undefined') ? appliedEndIso : '2020-12-31',
+      currentIndex: (typeof currentIndex !== 'undefined') ? currentIndex : 0,
+      rangeStartCursor: (typeof rangeStartCursor !== 'undefined') ? rangeStartCursor : 0
+    };
+  },
+  applyState(ses, jumpToStartOfRange = false) {
+    const initBal = Number(ses.initialBalance) || 10000;
+    const curBal = (ses.balance !== undefined && ses.balance !== null) ? Number(ses.balance) : initBal;
+    const targetTrades = Array.isArray(ses.closedTrades) ? JSON.parse(JSON.stringify(ses.closedTrades)) : [];
+
+    if (typeof initialBalance !== 'undefined') initialBalance = initBal;
+    if (typeof startBalance !== 'undefined') startBalance = initBal;
+    if (typeof balance !== 'undefined') balance = curBal;
+    if (typeof accountBalance !== 'undefined') accountBalance = curBal;
+
+    if (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) {
+      closedTrades.length = 0;
+      targetTrades.forEach((t) => closedTrades.push(t));
+    }
+    if (typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) {
+      tradeHistory.length = 0;
+      targetTrades.forEach((t) => tradeHistory.push(t));
+    }
+
+    // Sinkronkan juga ke seluruh key localStorage trade/account bawaan simulator.html
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.startsWith('xau_replay_isolated_')) continue;
+        if (/trade|journal|replay|account|sim/i.test(k)) {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            localStorage.setItem(k, JSON.stringify(targetTrades));
+          } else if (parsed && typeof parsed === 'object') {
+            if ('balance' in parsed) parsed.balance = curBal;
+            if ('accountBalance' in parsed) parsed.accountBalance = curBal;
+            if ('initialBalance' in parsed) parsed.initialBalance = initBal;
+            if ('closedTrades' in parsed) parsed.closedTrades = targetTrades;
+            if ('trades' in parsed) parsed.trades = targetTrades;
+            localStorage.setItem(k, JSON.stringify(parsed));
+          }
+        }
+      }
+    } catch (_) {}
+
+    // Reset & pulihkan posisi terbuka
+    if (typeof openPositions !== 'undefined' && Array.isArray(openPositions)) {
+      if (typeof clearPriceLines === 'function') {
+        openPositions.forEach((p) => { try { clearPriceLines(p); } catch (_) {} });
+      }
+      openPositions.length = 0;
+      (ses.openPositions || []).forEach((item) => {
+        const pos = { ...item };
+        if (typeof attachPriceLines === 'function') {
+          try { attachPriceLines(pos); } catch (_) {}
+        }
+        openPositions.push(pos);
+      });
+    }
+
+    // Perbarui rentang tanggal pada state maupun pada semua input DOM rentang tanggal
+    if (ses.appliedStartIso && ses.appliedEndIso) {
+      if (typeof appliedStartIso !== 'undefined') appliedStartIso = ses.appliedStartIso;
+      if (typeof appliedEndIso !== 'undefined') appliedEndIso = ses.appliedEndIso;
+      if (typeof draftStartIso !== 'undefined') draftStartIso = ses.appliedStartIso;
+      if (typeof draftEndIso !== 'undefined') draftEndIso = ses.appliedEndIso;
+
+      const dispStart = (typeof isoToDisplay === 'function') ? isoToDisplay(ses.appliedStartIso) : ses.appliedStartIso;
+      const dispEnd = (typeof isoToDisplay === 'function') ? isoToDisplay(ses.appliedEndIso) : ses.appliedEndIso;
+      const rangeText = `${dispStart} - ${dispEnd}`;
+
+      document.querySelectorAll('input').forEach((inp) => {
+        const idCls = `${inp.id} ${inp.className} ${inp.placeholder || ''}`.toLowerCase();
+        if (/range|periode|date/.test(idCls) && !inp.id.startsWith('session')) {
+          if (inp.type === 'date') {
+            if (/start|from|awal/.test(idCls)) inp.value = ses.appliedStartIso;
+            else if (/end|to|akhir/.test(idCls)) inp.value = ses.appliedEndIso;
+          } else {
+            inp.value = rangeText;
+          }
+          if (inp._flatpickr) {
+            try { inp._flatpickr.setDate([ses.appliedStartIso, ses.appliedEndIso], false); } catch (_) {}
+          }
+        }
+      });
+
+      if (typeof applySelectedDateRange === 'function') {
+        try { applySelectedDateRange(false); } catch (_) {}
+      }
+    }
+
+    // Posisikan kursor candle chart
+    if (typeof allCandles !== 'undefined' && Array.isArray(allCandles) && allCandles.length) {
+      if (jumpToStartOfRange && ses.appliedStartIso) {
+        const startSec = Math.floor(Date.parse(`${ses.appliedStartIso}T00:00:00+07:00`) / 1000);
+        let foundIdx = allCandles.findIndex((c) => Number(c.time) >= startSec);
+        if (foundIdx < 0) foundIdx = 0;
+        if (typeof rangeStartCursor !== 'undefined') rangeStartCursor = foundIdx;
+        if (typeof currentIndex !== 'undefined') currentIndex = foundIdx;
+      } else if (typeof ses.currentIndex === 'number') {
+        if (typeof rangeStartCursor !== 'undefined') {
+          rangeStartCursor = Math.max(0, Math.min(Number(ses.rangeStartCursor || 0), allCandles.length - 1));
+        }
+        if (typeof currentIndex !== 'undefined') {
+          currentIndex = Math.max(0, Math.min(ses.currentIndex, allCandles.length - 1));
+        }
+      }
+    }
+
+    // Perbarui badge jumlah trade tersimpan & tabel jurnal tertutup
+    document.querySelectorAll('span, div, button').forEach((el) => {
+      if (el.children.length === 0 && /Tersimpan\s*\(\d+\s*Trade\)/i.test(el.textContent || '')) {
+        el.textContent = el.textContent.replace(/Tersimpan\s*\(\d+\s*Trade\)/i, `Tersimpan (${targetTrades.length} Trade)`);
+      }
+    });
+
+    if (typeof renderClosedTrades === 'function') { try { renderClosedTrades(); } catch (_) {} }
+    if (typeof renderJournalTable === 'function') { try { renderJournalTable(); } catch (_) {} }
+    if (typeof updateAnalytics === 'function') { try { updateAnalytics(); } catch (_) {} }
+    if (typeof updatePerformanceStats === 'function') { try { updatePerformanceStats(); } catch (_) {} }
+    if (typeof renderReplayState === 'function' && typeof allCandles !== 'undefined' && allCandles.length) {
+      try { renderReplayState(true); } catch (_) {}
+    }
+  }
+};
+</script>
 <script id="sessionIsolationEngine">
 (function () {
   const SESSIONS_STORAGE_KEY = 'xau_replay_isolated_sessions_v1';
@@ -2770,87 +2920,36 @@
   let sharedSessionSnapshot = null;
   let cloudSaveTimer = null;
   let editingSessionId = null;
+  let isApplyingSession = false;
 
   function genSessionId() {
     return 'ses_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
   }
 
-  function getLiveBalance() {
-    if (typeof accountBalance !== 'undefined') return Number(accountBalance) || 10000;
-    if (typeof balance !== 'undefined') return Number(balance) || 10000;
-    return 10000;
+  function bridgeGet() {
+    return window.__XAU_SIM_BRIDGE__ ? window.__XAU_SIM_BRIDGE__.getState() : {
+      balance: 10000, initialBalance: 10000, closedTrades: [], openPositions: [],
+      appliedStartIso: '2020-01-01', appliedEndIso: '2020-12-31', currentIndex: 0, rangeStartCursor: 0
+    };
   }
 
-  function setLiveBalance(val) {
-    const num = Number(val) || 10000;
-    if (typeof accountBalance !== 'undefined') accountBalance = num;
-    if (typeof balance !== 'undefined') balance = num;
-  }
-
-  function getLiveInitialBalance() {
-    if (typeof initialBalance !== 'undefined') return Number(initialBalance) || 10000;
-    if (typeof startBalance !== 'undefined') return Number(startBalance) || 10000;
-    return 10000;
-  }
-
-  function setLiveInitialBalance(val) {
-    const num = Number(val) || 10000;
-    if (typeof initialBalance !== 'undefined') initialBalance = num;
-    if (typeof startBalance !== 'undefined') startBalance = num;
-  }
-
-  function getLiveClosedTrades() {
-    if (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) return closedTrades;
-    if (typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) return tradeHistory;
-    return [];
-  }
-
-  function setLiveClosedTrades(arr) {
-    const copy = Array.isArray(arr) ? JSON.parse(JSON.stringify(arr)) : [];
-    if (typeof closedTrades !== 'undefined') {
-      closedTrades.length = 0;
-      copy.forEach((t) => closedTrades.push(t));
+  function bridgeApply(ses, jumpToStart = false) {
+    if (!window.__XAU_SIM_BRIDGE__ || !ses) return;
+    isApplyingSession = true;
+    try {
+      window.__XAU_SIM_BRIDGE__.applyState(ses, jumpToStart);
+    } finally {
+      setTimeout(() => { isApplyingSession = false; }, 120);
     }
-    if (typeof tradeHistory !== 'undefined') {
-      tradeHistory.length = 0;
-      copy.forEach((t) => tradeHistory.push(t));
-    }
-  }
-
-  function serializeOpenPositions() {
-    if (typeof openPositions === 'undefined' || !Array.isArray(openPositions)) return [];
-    return openPositions.map((p) => {
-      const clean = {};
-      for (const [k, v] of Object.entries(p)) {
-        if (typeof v !== 'object' || v === null) clean[k] = v;
-      }
-      return clean;
-    });
-  }
-
-  function restoreOpenPositions(savedList) {
-    if (typeof openPositions === 'undefined' || !Array.isArray(openPositions)) return;
-    if (typeof clearPriceLines === 'function') {
-      openPositions.forEach((p) => { try { clearPriceLines(p); } catch (_) {} });
-    }
-    openPositions.length = 0;
-    (savedList || []).forEach((item) => {
-      const pos = { ...item };
-      if (typeof attachPriceLines === 'function') {
-        try { attachPriceLines(pos); } catch (_) {}
-      }
-      openPositions.push(pos);
-    });
   }
 
   function computeRangeFromPreset(preset) {
-    const baseStart = (typeof appliedStartIso !== 'undefined' && /^\d{4}-\d{2}-\d{2}$/.test(appliedStartIso))
-      ? appliedStartIso
-      : '2020-01-01';
+    const curState = bridgeGet();
+    const baseStart = /^\d{4}-\d{2}-\d{2}$/.test(curState.appliedStartIso) ? curState.appliedStartIso : '2020-01-01';
 
     if (preset === 'custom') {
-      const s = document.getElementById('sessionCustomStartInput').value || baseStart;
-      const e = document.getElementById('sessionCustomEndInput').value || '2020-12-31';
+      const s = document.getElementById('sessionCustomStartInput').value || '2021-01-01';
+      const e = document.getElementById('sessionCustomEndInput').value || '2021-12-31';
       return s <= e ? { startIso: s, endIso: e } : { startIso: e, endIso: s };
     }
     if (preset === 'all') {
@@ -2864,7 +2963,7 @@
     else if (preset === '2y') endDt.setUTCFullYear(endDt.getUTCFullYear() + 2);
     else if (preset === '3y') endDt.setUTCFullYear(endDt.getUTCFullYear() + 3);
     else if (preset === '5y') endDt.setUTCFullYear(endDt.getUTCFullYear() + 5);
-    else endDt.setUTCFullYear(endDt.getUTCFullYear() + 1); // default 1y
+    else endDt.setUTCFullYear(endDt.getUTCFullYear() + 1);
 
     endDt.setUTCDate(endDt.getUTCDate() - 1);
     const maxCap = new Date('2026-12-31T00:00:00Z');
@@ -2877,14 +2976,9 @@
 
   function formatRangePresetLabel(preset) {
     const map = {
-      '3m': '3 bulan',
-      '6m': '6 bulan',
-      '1y': '1 tahun',
-      '2y': '2 tahun',
-      '3y': '3 tahun',
-      '5y': '5 tahun',
-      'all': 'Semua data',
-      'custom': 'Kustom'
+      '3m': '3 bulan', '6m': '6 bulan', '1y': '1 tahun',
+      '2y': '2 tahun', '3y': '3 tahun', '5y': '5 tahun',
+      'all': 'Semua data', 'custom': 'Kustom'
     };
     return map[preset] || '1 tahun';
   }
@@ -2922,27 +3016,6 @@
     };
   }
 
-  function captureCurrentStateIntoActiveSession() {
-    if (isSharedReadOnly || !activeSessionId) return null;
-    const ses = sessionsStore.find((s) => s.id === activeSessionId);
-    if (!ses) return null;
-
-    ses.initialBalance = getLiveInitialBalance();
-    ses.balance = getLiveBalance();
-    ses.closedTrades = JSON.parse(JSON.stringify(getLiveClosedTrades()));
-    ses.openPositions = serializeOpenPositions();
-    if (typeof appliedStartIso !== 'undefined') ses.appliedStartIso = appliedStartIso;
-    if (typeof appliedEndIso !== 'undefined') ses.appliedEndIso = appliedEndIso;
-    if (typeof currentIndex !== 'undefined') ses.currentIndex = currentIndex;
-    if (typeof rangeStartCursor !== 'undefined') ses.rangeStartCursor = rangeStartCursor;
-    ses.updatedAt = new Date().toISOString();
-
-    persistAllSessionsLocal();
-    scheduleCloudAutoSave(ses);
-    renderSessionSelectorUI();
-    return ses;
-  }
-
   function persistAllSessionsLocal() {
     try {
       localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessionsStore));
@@ -2950,10 +3023,32 @@
     } catch (_) {}
   }
 
+  function captureCurrentStateIntoActiveSession(syncCloud = true) {
+    if (isSharedReadOnly || !activeSessionId || isApplyingSession) return null;
+    const ses = sessionsStore.find((s) => s.id === activeSessionId);
+    if (!ses) return null;
+
+    const live = bridgeGet();
+    ses.initialBalance = live.initialBalance;
+    ses.balance = live.balance;
+    ses.closedTrades = live.closedTrades;
+    ses.openPositions = live.openPositions;
+    ses.appliedStartIso = live.appliedStartIso;
+    ses.appliedEndIso = live.appliedEndIso;
+    ses.currentIndex = live.currentIndex;
+    ses.rangeStartCursor = live.rangeStartCursor;
+    ses.updatedAt = new Date().toISOString();
+
+    persistAllSessionsLocal();
+    if (syncCloud) scheduleCloudAutoSave(ses);
+    renderSessionSelectorUI();
+    return ses;
+  }
+
   function scheduleCloudAutoSave(sessionObj) {
     if (!sessionObj || isSharedReadOnly) return;
     const statusEl = document.getElementById('cloudSyncStatus');
-    if (statusEl) statusEl.textContent = '⏳ Menyimpan ke cloud...';
+    if (statusEl) statusEl.textContent = '⏳ Menyimpan...';
 
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = setTimeout(async () => {
@@ -2969,52 +3064,13 @@
         }).format(new Date());
         if (statusEl) {
           statusEl.textContent = data.storage === 'neon-postgres'
-            ? `☁️ Tersimpan Otomatis (${hhmm} WIB)`
-            : `💾 Tersimpan Lokal (${hhmm} WIB)`;
+            ? `☁️ Tersimpan (${hhmm} WIB)`
+            : `💾 Lokal (${hhmm} WIB)`;
         }
       } catch (_) {
-        if (statusEl) statusEl.textContent = '💾 Tersimpan Lokal (Offline)';
+        if (statusEl) statusEl.textContent = '💾 Lokal (Offline)';
       }
     }, 650);
-  }
-
-  function refreshAllTradeViews() {
-    if (typeof renderClosedTrades === 'function') { try { renderClosedTrades(); } catch (_) {} }
-    if (typeof renderJournalTable === 'function') { try { renderJournalTable(); } catch (_) {} }
-    if (typeof updateAnalytics === 'function') { try { updateAnalytics(); } catch (_) {} }
-    if (typeof updatePerformanceStats === 'function') { try { updatePerformanceStats(); } catch (_) {} }
-    if (typeof renderReplayState === 'function' && typeof allCandles !== 'undefined' && allCandles.length) {
-      try { renderReplayState(true); } catch (_) {}
-    }
-  }
-
-  function applySessionToWorkspace(ses, resetCursorToRangeStart = false) {
-    if (!ses) return;
-    setLiveInitialBalance(ses.initialBalance || 100000);
-    setLiveBalance(ses.balance ?? ses.initialBalance ?? 100000);
-    setLiveClosedTrades(ses.closedTrades || []);
-
-    if (ses.appliedStartIso && ses.appliedEndIso && typeof appliedStartIso !== 'undefined') {
-      const rangeChanged = appliedStartIso !== ses.appliedStartIso || appliedEndIso !== ses.appliedEndIso;
-      appliedStartIso = ses.appliedStartIso;
-      appliedEndIso = ses.appliedEndIso;
-      const rangeInput = document.getElementById('dateRangeDisplay') || document.getElementById('dateRangePicker');
-      if (rangeInput && typeof isoToDisplay === 'function') {
-        rangeInput.value = `${isoToDisplay(appliedStartIso)} - ${isoToDisplay(appliedEndIso)}`;
-      }
-      if ((rangeChanged || resetCursorToRangeStart) && typeof applySelectedDateRange === 'function') {
-        applySelectedDateRange(false);
-      }
-    }
-
-    if (typeof allCandles !== 'undefined' && allCandles.length && !resetCursorToRangeStart && typeof ses.currentIndex === 'number') {
-      rangeStartCursor = Math.min(Number(ses.rangeStartCursor || 0), allCandles.length - 1);
-      currentIndex = Math.max(0, Math.min(ses.currentIndex, allCandles.length - 1));
-    }
-
-    restoreOpenPositions(ses.openPositions || []);
-    refreshAllTradeViews();
-    renderSessionSelectorUI();
   }
 
   function renderSessionSelectorUI() {
@@ -3027,14 +3083,18 @@
       const bal = Number(s.balance ?? s.initialBalance ?? 100000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const cnt = Array.isArray(s.closedTrades) ? s.closedTrades.length : 0;
       const lev = s.leverage || 500;
-      return `<option value="${s.id}" ${s.id === activeSessionId ? 'selected' : ''}>${s.name} • $${bal} • 1:${lev} (${cnt} Trade)</option>`;
+      return `<option value="${s.id}">${s.name} • $${bal} • 1:${lev} (${cnt} Trade)</option>`;
     }).join('');
+
+    if (activeSessionId) sel.value = activeSessionId;
 
     const current = list.find((s) => s.id === activeSessionId) || list[0];
     if (noteEl && current) {
       const lev = current.leverage || 500;
-      const rangeLbl = formatRangePresetLabel(current.rangePreset || '1y');
-      noteEl.textContent = `Rentang: ${rangeLbl} • Leverage 1:${lev}`;
+      const rangeLbl = current.appliedStartIso && current.appliedEndIso
+        ? `${current.appliedStartIso} s/d ${current.appliedEndIso}`
+        : formatRangePresetLabel(current.rangePreset || '1y');
+      noteEl.textContent = `${rangeLbl} • 1:${lev}`;
     }
   }
 
@@ -3042,15 +3102,8 @@
     const origRender = renderReplayState;
     window.renderReplayState = renderReplayState = function () {
       const res = origRender.apply(this, arguments);
-      if (!isSharedReadOnly && activeSessionId) {
-        const ses = sessionsStore.find((s) => s.id === activeSessionId);
-        if (ses && typeof currentIndex !== 'undefined') {
-          ses.currentIndex = currentIndex;
-          ses.balance = getLiveBalance();
-          ses.closedTrades = JSON.parse(JSON.stringify(getLiveClosedTrades()));
-          ses.openPositions = serializeOpenPositions();
-          persistAllSessionsLocal();
-        }
+      if (!isSharedReadOnly && activeSessionId && !isApplyingSession) {
+        captureCurrentStateIntoActiveSession(false);
       }
       return res;
     };
@@ -3071,7 +3124,6 @@
       return;
     }
 
-    // Validasi kecukupan margin berdasarkan Leverage sesi aktif saat membuka order BUY/SELL
     if (!isSharedReadOnly && (id === 'buyBtn' || id === 'sellBtn')) {
       const ses = sessionsStore.find((s) => s.id === activeSessionId);
       const lev = Number(ses?.leverage) || 500;
@@ -3081,7 +3133,7 @@
         ? Number(allCandles[Math.min(currentIndex, allCandles.length - 1)]?.close || 2000)
         : 2000;
       const requiredMargin = (lot * 100 * curPx) / lev;
-      const freeBalance = getLiveBalance();
+      const freeBalance = bridgeGet().balance;
       if (requiredMargin > freeBalance) {
         e.stopImmediatePropagation();
         e.preventDefault();
@@ -3093,31 +3145,37 @@
     }
 
     if (!isSharedReadOnly && /buy|sell|close|tutup|be/i.test(id + ' ' + label)) {
-      setTimeout(() => captureCurrentStateIntoActiveSession(), 120);
+      setTimeout(() => captureCurrentStateIntoActiveSession(true), 150);
     }
   }, true);
 
-  document.getElementById('strategySessionSelect').onchange = (e) => {
+  document.getElementById('strategySessionSelect').addEventListener('change', (e) => {
     if (isSharedReadOnly) return;
-    captureCurrentStateIntoActiveSession();
-    activeSessionId = e.target.value;
+    const chosenId = e.target.value;
+    if (!chosenId || chosenId === activeSessionId) return;
+
+    // 1. Simpan progres sesi lama terlebih dahulu
+    captureCurrentStateIntoActiveSession(true);
+
+    // 2. Tetapkan ID sesi baru & pulihkan seluruh saldo, trade, dan posisi candle-nya
+    activeSessionId = chosenId;
     persistAllSessionsLocal();
     const target = sessionsStore.find((s) => s.id === activeSessionId);
     if (target) {
-      applySessionToWorkspace(target, false);
-      if (typeof showToast === 'function') showToast(`🗂️ Beralih ke: ${target.name}`);
+      bridgeApply(target, false);
+      renderSessionSelectorUI();
+      if (typeof showToast === 'function') {
+        showToast(`🗂️ Beralih ke: ${target.name} ($${Number(target.balance).toLocaleString('en-US', { minimumFractionDigits: 2 })})`);
+      }
     }
-  };
+  });
 
-  // Toggle opsi kustom di modal Buat backtest
   document.getElementById('sessionRangePresetSelect').onchange = (e) => {
-    const row = document.getElementById('customDateRangeRow');
-    row.classList.toggle('show', e.target.value === 'custom');
+    document.getElementById('customDateRangeRow').classList.toggle('show', e.target.value === 'custom');
   };
 
   document.getElementById('sessionInitBalSelect').onchange = (e) => {
-    const wrap = document.getElementById('customBalWrap');
-    wrap.style.display = e.target.value === 'custom' ? 'block' : 'none';
+    document.getElementById('customBalWrap').style.display = e.target.value === 'custom' ? 'block' : 'none';
   };
 
   document.getElementById('sessionNameInput').oninput = (e) => {
@@ -3154,8 +3212,8 @@
     const nameEl = document.getElementById('sessionNameInput');
     nameEl.value = cur.name;
     nameEl.classList.remove('invalid');
-    document.getElementById('sessionRangePresetSelect').value = cur.rangePreset || '1y';
-    document.getElementById('customDateRangeRow').classList.toggle('show', (cur.rangePreset || '1y') === 'custom');
+    document.getElementById('sessionRangePresetSelect').value = cur.rangePreset || 'custom';
+    document.getElementById('customDateRangeRow').classList.toggle('show', (cur.rangePreset || 'custom') === 'custom');
     if (cur.appliedStartIso) document.getElementById('sessionCustomStartInput').value = cur.appliedStartIso;
     if (cur.appliedEndIso) document.getElementById('sessionCustomEndInput').value = cur.appliedEndIso;
     document.getElementById('sessionInitBalField').style.display = 'none';
@@ -3191,14 +3249,17 @@
         target.updatedAt = new Date().toISOString();
         persistAllSessionsLocal();
         scheduleCloudAutoSave(target);
-        applySessionToWorkspace(target, false);
+        bridgeApply(target, true);
+        renderSessionSelectorUI();
       }
       closeSessionFormModal();
       if (typeof showToast === 'function') showToast('✅ Pengaturan backtest diperbarui!');
       return;
     }
 
-    captureCurrentStateIntoActiveSession();
+    // Simpan sesi aktif sebelumnya sebelum membuat sesi baru yang benar-benar terisolasi
+    captureCurrentStateIntoActiveSession(true);
+
     const balChoice = document.getElementById('sessionInitBalSelect').value;
     const initBal = balChoice === 'custom'
       ? Math.max(100, Number(document.getElementById('sessionInitBalInput').value) || 10000)
@@ -3223,14 +3284,18 @@
     sessionsStore.unshift(newSes);
     activeSessionId = newSes.id;
     persistAllSessionsLocal();
-    applySessionToWorkspace(newSes, true);
-    newSes.currentIndex = typeof currentIndex !== 'undefined' ? currentIndex : 0;
-    newSes.rangeStartCursor = typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0;
+    bridgeApply(newSes, true);
+
+    const syncedLive = bridgeGet();
+    newSes.currentIndex = syncedLive.currentIndex;
+    newSes.rangeStartCursor = syncedLive.rangeStartCursor;
     persistAllSessionsLocal();
     scheduleCloudAutoSave(newSes);
+    renderSessionSelectorUI();
     closeSessionFormModal();
+
     if (typeof showToast === 'function') {
-      showToast(`✅ Backtest "${newSes.name}" dibuat ($${initBal.toLocaleString('en-US')} • 1:${leverage})`);
+      showToast(`✅ Backtest "${newSes.name}" dibuat (${startIso} s/d ${endIso})`);
     }
   };
 
@@ -3244,13 +3309,14 @@
     sessionsStore = sessionsStore.filter((s) => s.id !== cur.id);
     activeSessionId = sessionsStore[0].id;
     persistAllSessionsLocal();
-    applySessionToWorkspace(sessionsStore[0], false);
+    bridgeApply(sessionsStore[0], false);
+    renderSessionSelectorUI();
     try { await fetch(`/api/replay-sessions?id=${encodeURIComponent(cur.id)}`, { method: 'DELETE' }); } catch (_) {}
     if (typeof showToast === 'function') showToast(`🗑️ Sesi "${cur.name}" dihapus.`);
   };
 
   document.getElementById('shareSessionBtn').onclick = async () => {
-    const ses = isSharedReadOnly ? sharedSessionSnapshot : captureCurrentStateIntoActiveSession();
+    const ses = isSharedReadOnly ? sharedSessionSnapshot : captureCurrentStateIntoActiveSession(true);
     if (!ses) return;
 
     try {
@@ -3332,7 +3398,8 @@ Lihat grafik & jurnal lengkap:`;
       const el = document.getElementById(id);
       if (el) el.style.display = 'inline-flex';
     });
-    applySessionToWorkspace(cloned, false);
+    bridgeApply(cloned, false);
+    renderSessionSelectorUI();
     if (typeof showToast === 'function') showToast('📥 Sesi berhasil disalin ke akun Anda!');
   };
 
@@ -3362,7 +3429,7 @@ Lihat grafik & jurnal lengkap:`;
             const el = document.getElementById(id);
             if (el) el.style.display = 'none';
           });
-          setTimeout(() => applySessionToWorkspace(data.session, false), 500);
+          setTimeout(() => { bridgeApply(data.session, false); renderSessionSelectorUI(); }, 500);
           return;
         }
       } catch (_) {}
@@ -3387,19 +3454,20 @@ Lihat grafik & jurnal lengkap:`;
     } catch (_) {}
 
     if (!sessionsStore.length) {
+      const live = bridgeGet();
       const initialSes = {
         id: genSessionId(),
         name: 'Sesi 1 • Strategi Utama',
         rangePreset: '1y',
         leverage: 500,
-        initialBalance: getLiveInitialBalance(),
-        balance: getLiveBalance(),
-        appliedStartIso: typeof appliedStartIso !== 'undefined' ? appliedStartIso : '2020-01-01',
-        appliedEndIso: typeof appliedEndIso !== 'undefined' ? appliedEndIso : '2020-12-31',
-        currentIndex: typeof currentIndex !== 'undefined' ? currentIndex : 0,
-        rangeStartCursor: typeof rangeStartCursor !== 'undefined' ? rangeStartCursor : 0,
-        openPositions: serializeOpenPositions(),
-        closedTrades: JSON.parse(JSON.stringify(getLiveClosedTrades())),
+        initialBalance: live.initialBalance,
+        balance: live.balance,
+        appliedStartIso: live.appliedStartIso,
+        appliedEndIso: live.appliedEndIso,
+        currentIndex: live.currentIndex,
+        rangeStartCursor: live.rangeStartCursor,
+        openPositions: live.openPositions,
+        closedTrades: live.closedTrades,
         updatedAt: new Date().toISOString()
       };
       sessionsStore = [initialSes];
@@ -3414,7 +3482,7 @@ Lihat grafik & jurnal lengkap:`;
 
     const activeObj = sessionsStore.find((s) => s.id === activeSessionId);
     renderSessionSelectorUI();
-    setTimeout(() => applySessionToWorkspace(activeObj, false), 450);
+    setTimeout(() => { bridgeApply(activeObj, false); renderSessionSelectorUI(); }, 550);
   }
 
   if (document.readyState === 'loading') {
