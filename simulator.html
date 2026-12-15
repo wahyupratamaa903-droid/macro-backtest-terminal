@@ -566,7 +566,7 @@
         const hhmm = timeMatch ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}` : '20:30';
         t = toUnixSec(`${rawDate} ${hhmm}`);
       }
-      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name ?? ev.title ?? ev.type;
+      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name ?? ev.title ?? ev.description ?? ev.signal ?? ev.type;
       if (!t || !title) return null;
       return {
         id: idx + 1,
@@ -596,7 +596,7 @@
             if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
               if (node.length > bestCandles.length) bestCandles = node;
             } else if (
-              'indicator' in sample || 'event' in sample || 'title' in sample ||
+              'indicator' in sample || 'event' in sample || 'title' in sample || 'currency' in sample || 'impact' in sample ||
               'newsName' in sample || 'news' in sample || 'actual' in sample ||
               'actualStr' in sample || 'newsTime' in sample || 'entryTime' in sample
             ) {
@@ -728,16 +728,23 @@
           eMap.set(`${ev.time}-${ev.title}`, ev);
         });
 
-        try {
-          const newsRes = await fetch('/api/news');
-          if (newsRes.ok) {
+        const extraUrls = ["/api/live-xau","/api/xau-strategy"];
+        for (const u of extraUrls) {
+          try {
+            const newsRes = await fetch(u);
+            if (!newsRes.ok) continue;
             const newsJson = await newsRes.json();
             const { rawEvents: extraEvents } = collectArraysFromPayload(newsJson);
             extraEvents.map(normalizeEvent).filter(Boolean).forEach((ev) => {
               eMap.set(`${ev.time}-${ev.title}`, ev);
             });
-          }
-        } catch (_) {}
+            if (Array.isArray(newsJson)) {
+              newsJson.map(normalizeEvent).filter(Boolean).forEach((ev) => {
+                eMap.set(`${ev.time}-${ev.title}`, ev);
+              });
+            }
+          } catch (_) {}
+        }
 
         rawArchiveEvents = Array.from(eMap.values()).sort((a, b) => a.time - b.time);
 
