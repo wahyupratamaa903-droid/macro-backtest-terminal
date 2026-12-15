@@ -1351,17 +1351,17 @@
       stopPlayback();
       stopLiveMode();
 
-      const startSec = Math.floor(Date.parse(`${appliedStartIso}T00:00:00Z`) / 1000);
-      const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59Z`) / 1000);
+      const startSec = Math.floor(Date.parse(`${appliedStartIso}T00:00:00+07:00`) / 1000);
+      const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59+07:00`) / 1000);
 
-      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec - 86400 && e.time <= endSec + 86400);
+      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
       populateMacroEventsUI();
 
       if (!rawArchiveCandles.length) return;
 
       const filtered = rawArchiveCandles.filter((c) => c.time >= startSec && c.time <= endSec);
       if (!filtered.length) {
-        showToast('Tidak ada data candle pada rentang tanggal tersebut.', true);
+        showToast('Tidak ada data candle pada rentang tanggal tersebut (pasar libur/akhir pekan).', true);
         return;
       }
 
@@ -1370,10 +1370,17 @@
       openPositions = [];
       stateHistoryStack = [];
       if (jumpToStart) {
-        currentIndex = Math.min(18, allCandles.length - 1);
+        currentIndex = 0;
       }
       renderReplayState(true);
       setTimeout(() => chart.timeScale().fitContent(), 60);
+
+      const firstBarWibDate = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+      }).format(new Date(allCandles[0].time * 1000));
+      if (firstBarWibDate > appliedStartIso) {
+        showToast(`Pasar libur pada ${isoToDisplay(appliedStartIso)}. Mulai candle pertama: ${isoToDisplay(firstBarWibDate)}`);
+      }
     }
 
     function populateMacroEventsUI() {
