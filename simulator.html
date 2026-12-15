@@ -2975,14 +2975,12 @@ window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) 
     : ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
       : ((typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) ? tradeHistory : []));
 
-  // Reset variabel global riwayat ekuitas / puncak saldo jika ada
   if (typeof peakBalance !== 'undefined') peakBalance = initBal;
   if (typeof peakEquity !== 'undefined') peakEquity = initBal;
   if (typeof maxBalance !== 'undefined') maxBalance = initBal;
   if (typeof maxEquity !== 'undefined') maxEquity = initBal;
   if (typeof maxDrawdown !== 'undefined') maxDrawdown = 0;
 
-  // Bangun ulang titik kurva murni dari modal awal & trade milik sesi aktif
   const rebuiltPoints = [{ equity: initBal, balance: initBal, tradeIndex: 0 }];
   let runBal = initBal;
   let peak = initBal;
@@ -3006,52 +3004,47 @@ window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) 
     rebuiltPoints.forEach((pt) => equityCurve.push(pt));
   }
 
-  // Bersihkan sisa equityHistory / peakBalance lama di localStorage bawaan
+  // Bersihkan seluruh key localStorage non-sesi yang menyimpan sisa kurva/drawdown lama
   try {
+    const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (!k || k.startsWith('xau_replay_isolated_')) continue;
-      if (/trade|journal|replay|account|sim|equity/i.test(k)) {
-        const raw = localStorage.getItem(k);
-        if (!raw) continue;
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          if ('equityHistory' in parsed) parsed.equityHistory = rebuiltPoints;
-          if ('equityCurve' in parsed) parsed.equityCurve = rebuiltPoints;
-          if ('peakBalance' in parsed) parsed.peakBalance = peak;
-          if ('peakEquity' in parsed) parsed.peakEquity = peak;
-          if ('maxDrawdown' in parsed) parsed.maxDrawdown = maxDdPct;
-          localStorage.setItem(k, JSON.stringify(parsed));
-        }
+      if (k && !k.startsWith('xau_replay_isolated_') && !k.startsWith('xau_replay_active_') && !k.startsWith('xau_replay_device_')) {
+        keys.push(k);
       }
     }
+    keys.forEach((k) => {
+      const raw = localStorage.getItem(k);
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          let dirty = false;
+          if ('equityHistory' in parsed) { parsed.equityHistory = rebuiltPoints; dirty = true; }
+          if ('equityCurve' in parsed) { parsed.equityCurve = rebuiltPoints; dirty = true; }
+          if ('balanceHistory' in parsed) { parsed.balanceHistory = rebuiltPoints; dirty = true; }
+          if ('peakBalance' in parsed) { parsed.peakBalance = peak; dirty = true; }
+          if ('peakEquity' in parsed) { parsed.peakEquity = peak; dirty = true; }
+          if ('maxDrawdown' in parsed) { parsed.maxDrawdown = maxDdPct; dirty = true; }
+          if (dirty) localStorage.setItem(k, JSON.stringify(parsed));
+        }
+      } catch (_) {}
+    });
   } catch (_) {}
 
-  // Render ulang nilai & grafik pada kartu ANALITIK PERFORMA MYFXBOOK
-  const analyticsHeading = Array.from(document.querySelectorAll('h2, h3, div, span')).find(
-    (el) => el.children.length === 0 && /ANALITIK PERFORMA/i.test(el.textContent || '')
-  );
-  const analyticsCard = analyticsHeading
-    ? (analyticsHeading.closest('.card, .panel, section, div[style*="border"]') || analyticsHeading.parentElement)
-    : null;
+  // Perbarui langsung #statDD (MAX DRAWDOWN)
+  const ddEl = document.getElementById('statDD');
+  const targetDdText = `${maxDdPct.toFixed(2)}%`;
+  if (ddEl) {
+    if (ddEl.textContent.trim() !== targetDdText) {
+      ddEl.textContent = targetDdText;
+    }
+    ddEl.style.color = maxDdPct > 0 ? 'var(--red, #f87171)' : 'var(--text, #e2e8f0)';
+  }
 
+  // Gambar ulang grafik kurva ekuitas (<svg> / <canvas>) di dalam .card milik #statDD
+  const analyticsCard = ddEl ? ddEl.closest('.card') : null;
   if (analyticsCard) {
-    analyticsCard.querySelectorAll('div, span, strong').forEach((el) => {
-      if (el.children.length === 0 && /^MAX DRAWDOWN$/i.test((el.textContent || '').trim())) {
-        const box = el.parentElement;
-        if (box) {
-          const valEl = Array.from(box.querySelectorAll('div, span, strong')).find(
-            (c) => c !== el && c.children.length === 0 && /%/.test(c.textContent || '')
-          );
-          if (valEl) {
-            const targetTxt = `${maxDdPct.toFixed(2)}%`;
-            if (valEl.textContent !== targetTxt) valEl.textContent = targetTxt;
-            valEl.style.color = maxDdPct > 0 ? '#f87171' : '#e2e8f0';
-          }
-        }
-      }
-    });
-
     const svgEl = analyticsCard.querySelector('svg');
     if (svgEl) {
       const w = Number(svgEl.getAttribute('width')) || svgEl.clientWidth || 320;
@@ -3088,19 +3081,43 @@ window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) 
     }
 
     const canvasEl = analyticsCard.querySelector('canvas');
-    if (canvasEl && trades.length === 0) {
+    if (canvasEl) {
       const ctx = canvasEl.getContext('2d');
       if (ctx) {
-        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
-        ctx.save();
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(10, canvasEl.height / 2);
-        ctx.lineTo(canvasEl.width - 10, canvasEl.height / 2);
-        ctx.stroke();
-        ctx.restore();
+        const cw = canvasEl.width || canvasEl.clientWidth || 320;
+        const ch = canvasEl.height || canvasEl.clientHeight || 110;
+        ctx.clearRect(0, 0, cw, ch);
+        if (trades.length === 0) {
+          ctx.save();
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(10, ch / 2);
+          ctx.lineTo(cw - 10, ch / 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          const vals = rebuiltPoints.map((p) => p.equity);
+          const minV = Math.min(...vals);
+          const maxV = Math.max(...vals);
+          const span = Math.max(maxV - minV, 1);
+          const padX = 10;
+          const padY = 14;
+          const stepX = (cw - padX * 2) / Math.max(vals.length - 1, 1);
+          ctx.save();
+          ctx.strokeStyle = runBal >= initBal ? '#22c55e' : '#ef4444';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          vals.forEach((v, idx) => {
+            const x = padX + idx * stepX;
+            const y = ch - padY - ((v - minV) / span) * (ch - padY * 2);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
   }
@@ -4006,11 +4023,10 @@ Lihat grafik & jurnal lengkap:`;
       }
     } catch (_) {
     } finally {
-      setTimeout(() => { isPatchingAnalytics = false; }, 20);
+      setTimeout(() => { isPatchingAnalytics = false; }, 25);
     }
   }
 
-  // Bungkus renderReplayState agar setiap langkah candle tetap menjaga drawdown & kurva sesi aktif
   if (typeof window.renderReplayState === 'function') {
     const prevRender = window.renderReplayState;
     window.renderReplayState = function () {
@@ -4021,13 +4037,8 @@ Lihat grafik & jurnal lengkap:`;
   }
 
   function attachAnalyticsObserver() {
-    const heading = Array.from(document.querySelectorAll('h2, h3, div, span')).find(
-      (el) => el.children.length === 0 && /ANALITIK PERFORMA/i.test(el.textContent || '')
-    );
-    const card = heading
-      ? (heading.closest('.card, .panel, section, div[style*="border"]') || heading.parentElement)
-      : null;
-
+    const ddEl = document.getElementById('statDD');
+    const card = ddEl ? ddEl.closest('.card') : null;
     if (card && window.MutationObserver) {
       const obs = new MutationObserver(() => {
         if (!isPatchingAnalytics) enforceIsolatedAnalytics();
@@ -4038,9 +4049,9 @@ Lihat grafik & jurnal lengkap:`;
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => setTimeout(attachAnalyticsObserver, 350));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(attachAnalyticsObserver, 250));
   } else {
-    setTimeout(attachAnalyticsObserver, 350);
+    setTimeout(attachAnalyticsObserver, 250);
   }
 })();
 </script>
