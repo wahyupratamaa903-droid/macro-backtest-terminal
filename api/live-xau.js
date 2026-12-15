@@ -1,12 +1,23 @@
+async function fetchWithTimeout(url, ms = 3500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (MacroBacktestTerminal/2.0)' }
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, max-age=0');
 
   const sources = [
     async () => {
-      const r = await fetch('https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD', {
-        headers: { 'User-Agent': 'Mozilla/5.0' }
-      });
+      const r = await fetchWithTimeout('https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD', 3200);
       if (!r.ok) return null;
       const j = await r.json();
       const tier = j?.[0]?.spreadProfilePrices?.[0];
@@ -18,9 +29,7 @@ export default async function handler(req, res) {
         : null;
     },
     async () => {
-      const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X?interval=1m&range=1d', {
-        headers: { 'User-Agent': 'Mozilla/5.0' }
-      });
+      const r = await fetchWithTimeout('https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X?interval=1m&range=1d', 3200);
       if (!r.ok) return null;
       const j = await r.json();
       const price = Number(j?.chart?.result?.[0]?.meta?.regularMarketPrice);
@@ -29,9 +38,7 @@ export default async function handler(req, res) {
         : null;
     },
     async () => {
-      const r = await fetch('https://data-asg.goldprice.org/dbXRates/USD', {
-        headers: { 'User-Agent': 'Mozilla/5.0' }
-      });
+      const r = await fetchWithTimeout('https://data-asg.goldprice.org/dbXRates/USD', 3200);
       if (!r.ok) return null;
       const j = await r.json();
       const price = Number(j?.items?.[0]?.xauPrice);
@@ -45,12 +52,16 @@ export default async function handler(req, res) {
     try {
       const out = await fn();
       if (out) {
+        const mid = Number(out.price.toFixed(2));
+        const bid = out.bid ? Number(out.bid.toFixed(2)) : Number((mid - 0.15).toFixed(2));
+        const ask = out.ask ? Number(out.ask.toFixed(2)) : Number((mid + 0.15).toFixed(2));
         return res.status(200).json({
           ok: true,
           symbol: 'XAUUSD',
-          price: Number(out.price.toFixed(2)),
-          bid: out.bid ? Number(out.bid.toFixed(2)) : null,
-          ask: out.ask ? Number(out.ask.toFixed(2)) : null,
+          price: mid,
+          bid,
+          ask,
+          spreadPips: Number(((ask - bid) / 0.1).toFixed(1)),
           source: out.source,
           timestamp: Date.now()
         });

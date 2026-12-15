@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>XAUUSD Real-Time & Market Replay — Macro Backtest Terminal</title>
+  <title>XAUUSD Real-Time & Market Replay Pro — Macro Backtest Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
@@ -26,64 +26,65 @@
       font-family: 'Plus Jakarta Sans', sans-serif;
       background: var(--bg-main);
       color: var(--text);
-      padding-bottom: 36px;
+      padding-bottom: 40px;
     }
     .mono { font-family: 'JetBrains Mono', monospace; }
     header {
       position: sticky;
       top: 0;
       z-index: 40;
-      background: rgba(6, 10, 18, 0.92);
+      background: rgba(6, 10, 18, 0.94);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
-      padding: 10px 14px;
+      padding: 8px 12px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
     }
     .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
       font-weight: 800;
-      font-size: 13.5px;
+      font-size: 13px;
       color: var(--gold);
+      white-space: nowrap;
     }
-    .nav-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-pills { display: flex; gap: 6px; }
     .pill-link {
       text-decoration: none;
       color: var(--muted);
       background: var(--bg-card);
       border: 1px solid var(--border);
-      padding: 5px 10px;
+      padding: 5px 9px;
       border-radius: 8px;
-      font-size: 11.5px;
-      font-weight: 600;
+      font-size: 11px;
+      font-weight: 700;
     }
     .pill-link:hover { color: var(--text); border-color: var(--cyan); }
-    .wrap { max-width: 1180px; margin: 0 auto; padding: 12px; display: grid; gap: 12px; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 10px; display: grid; gap: 10px; }
 
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 12px;
+      padding: 11px;
     }
-    .setup-grid {
+    .top-bar-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: 1fr 1.4fr auto;
       gap: 8px;
       align-items: end;
     }
+    @media (max-width: 780px) {
+      .top-bar-grid { grid-template-columns: 1fr; }
+    }
     label.lbl {
       display: block;
-      font-size: 10.5px;
+      font-size: 10px;
       color: var(--muted);
       margin-bottom: 4px;
-      font-weight: 600;
+      font-weight: 700;
       text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
     select, input {
       width: 100%;
@@ -92,14 +93,14 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 8px 10px;
-      font-size: 12.5px;
+      font-size: 12px;
     }
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      padding: 8px 12px;
+      gap: 5px;
+      padding: 8px 11px;
       border-radius: 9px;
       font-size: 12px;
       font-weight: 700;
@@ -108,33 +109,57 @@
       color: var(--text);
       cursor: pointer;
       transition: 0.15s;
+      user-select: none;
     }
     .btn:hover { border-color: var(--cyan); }
+    .btn:active { transform: scale(0.98); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-gold { background: linear-gradient(135deg, #f59e0b, #d97706); color: #060a12; border: none; }
     .btn-cyan { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
-    .btn-live { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
-    .btn-live.active { background: #ef4444; color: #fff; box-shadow: 0 0 16px rgba(239, 68, 68, 0.5); }
-    .btn-buy { background: linear-gradient(135deg, #10b981, #059669); color: #04130d; border: none; font-size: 13px; padding: 11px; }
-    .btn-sell { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; border: none; font-size: 13px; padding: 11px; }
+    .btn-live { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
+    .btn-live.active { background: #ef4444; color: #fff; box-shadow: 0 0 14px rgba(239, 68, 68, 0.55); }
+    .btn-buy { background: linear-gradient(135deg, #10b981, #059669); color: #04130d; border: none; font-size: 13px; padding: 10px; }
+    .btn-sell { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; border: none; font-size: 13px; padding: 10px; }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .chip {
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--bg-sub);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .chip.active, .chip:hover {
+      border-color: var(--gold);
+      color: var(--gold);
+      background: rgba(245, 158, 11, 0.12);
+    }
 
     .clock-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 8px 12px;
+      gap: 6px;
+      padding: 7px 10px;
       background: var(--bg-sub);
       border: 1px solid var(--border);
       border-radius: 10px;
-      margin-bottom: 10px;
-      font-size: 12px;
+      margin-bottom: 8px;
+      font-size: 11.5px;
     }
     .session-tag {
-      padding: 3px 9px;
+      padding: 3px 8px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       background: rgba(16, 185, 129, 0.14);
       color: var(--green);
@@ -142,42 +167,51 @@
     }
     .news-alert {
       display: none;
-      margin-bottom: 10px;
-      padding: 9px 12px;
+      margin-bottom: 8px;
+      padding: 8px 11px;
       border-radius: 10px;
       background: rgba(245, 158, 11, 0.14);
-      border: 1px solid rgba(245, 158, 11, 0.4);
-      font-size: 12px;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      font-size: 11.5px;
       color: #fde68a;
     }
 
     #replayChart {
       width: 100%;
-      height: 390px;
+      height: 365px;
       border-radius: 10px;
       overflow: hidden;
       border: 1px solid var(--border);
     }
     @media (min-width: 900px) {
-      #replayChart { height: 470px; }
+      #replayChart { height: 460px; }
     }
 
-    .replay-controls {
+    /* One-Thumb Unified Control Dock */
+    .unified-dock {
+      margin-top: 9px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 8px;
+    }
+    .dock-row-playback {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      margin-top: 10px;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
+      gap: 6px;
     }
-    .replay-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .dock-row-trade {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
 
     .workspace-split {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
+      gap: 10px;
     }
     @media (max-width: 820px) {
       .workspace-split { grid-template-columns: 1fr; }
@@ -192,56 +226,51 @@
       background: var(--bg-sub);
       border: 1px solid var(--border);
       border-radius: 9px;
-      padding: 8px;
+      padding: 7px 5px;
       text-align: center;
     }
-    .mini-stat small { display: block; font-size: 10px; color: var(--muted); }
-    .mini-stat strong { font-size: 13px; }
+    .mini-stat small { display: block; font-size: 9.5px; color: var(--muted); }
+    .mini-stat strong { font-size: 12.5px; }
     .order-inputs {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .order-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      gap: 7px;
+      margin-bottom: 8px;
     }
 
     .pos-item {
       background: var(--bg-sub);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 9px 11px;
-      margin-top: 8px;
+      padding: 8px 10px;
+      margin-top: 7px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
+      gap: 6px;
+      font-size: 11.5px;
     }
 
     .metrics-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin-bottom: 10px;
+      gap: 7px;
+      margin-bottom: 9px;
     }
     #equityCanvas {
       width: 100%;
-      height: 130px;
+      height: 135px;
       background: var(--bg-sub);
       border: 1px solid var(--border);
       border-radius: 10px;
       display: block;
     }
 
-    .tbl-wrap { overflow-x: auto; margin-top: 8px; }
-    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .tbl-wrap { overflow-x: auto; margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
     th, td {
-      padding: 7px 8px;
+      padding: 6px 7px;
       border-bottom: 1px solid var(--border);
       text-align: left;
       white-space: nowrap;
@@ -268,51 +297,51 @@
 </head>
 <body>
   <header>
-    <div class="brand mono">
-      <span>⚡ XAUUSD REAL-TIME &amp; REPLAY</span>
-    </div>
+    <div class="brand mono">⚡ XAUUSD REAL-TIME &amp; REPLAY PRO</div>
     <div class="nav-pills">
       <a href="./index.html" class="pill-link">🏠 Beranda</a>
-      <a href="./xau-strategy.html" class="pill-link">📊 Backtest XAU H4</a>
+      <a href="./xau-strategy.html" class="pill-link">📊 Backtest H4</a>
     </div>
   </header>
 
   <div class="wrap">
+    <!-- Top Setup & Event Jump -->
     <div class="card">
-      <div class="setup-grid">
+      <div class="top-bar-grid">
         <div>
-          <label class="lbl">Periode Data Historis Asli (Dukascopy H4)</label>
+          <label class="lbl">Rentang Data Asli (Dukascopy H4)</label>
           <select id="periodSelect">
             <option value="2024-2026" selected>2024 – 2026 (Terkini)</option>
             <option value="2021-2023">2021 – 2023</option>
-            <option value="2020-2020">2020 (Pandemi / Emas Surge)</option>
+            <option value="2020-2020">2020 (Pandemi / Surge)</option>
             <option value="2020-2026">Semua Arsip (2020 – 2026)</option>
           </select>
         </div>
         <div>
-          <label class="lbl">Lompat ke Rilis Berita (Pra-Rilis -3 Candle)</label>
+          <label class="lbl">Jadwal Rilis Berita Makro (Pra-Rilis -3 Candle)</label>
           <select id="eventJumpSelect">
-            <option value="">Memuat daftar rilis berita...</option>
+            <option value="">Memuat arsip Forex Factory...</option>
           </select>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn btn-cyan" id="jumpEventBtn" style="flex:1;">⏭️ Lompat Pra-Rilis</button>
-          <button class="btn btn-live" id="liveModeBtn">🔴 Live Real-Time</button>
+          <button class="btn btn-cyan" id="nextNewsBtn" title="Lompat otomatis ke -3 candle sebelum rilis berita berikutnya">⚡ Next News</button>
+          <button class="btn btn-live" id="liveModeBtn">🔴 Live</button>
           <button class="btn" id="resetSessionBtn">🔄 Reset</button>
         </div>
       </div>
     </div>
 
+    <!-- Chart + One-Thumb Unified Dock -->
     <div class="card">
       <div class="clock-bar mono">
         <div>
-          <span style="color:var(--muted);" id="modeLabel">WAKTU DATA ASLI:</span>
+          <span style="color:var(--muted);" id="modeLabel">WAKTU:</span>
           <strong id="simClock" style="color:var(--gold);">Memuat data...</strong>
-          <span style="margin-left:8px;color:var(--cyan);font-weight:700;" id="simPrice">0.00</span>
+          <span style="margin-left:6px;color:var(--cyan);font-weight:700;" id="simPrice">0.00</span>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="session-tag" id="dataSourceBadge">DUKASCOPY SPOT H4</span>
-          <span style="font-size:11px;color:var(--muted);" id="barCounter">0 / 0</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="session-tag" id="dataSourceBadge">DUKASCOPY H4</span>
+          <span style="font-size:10.5px;color:var(--muted);" id="barCounter">0 / 0</span>
         </div>
       </div>
 
@@ -320,28 +349,44 @@
 
       <div id="replayChart"></div>
 
-      <div class="replay-controls">
-        <div class="replay-btns">
-          <button class="btn" id="stepBackBtn">⏮️ -1</button>
-          <button class="btn btn-gold" id="playPauseBtn">▶️ Play</button>
-          <button class="btn btn-cyan" id="stepNextBtn">⏭️ Next (+1 Candle)</button>
-          <select id="speedSelect" style="width:auto;padding:7px 9px;">
-            <option value="1200">1x</option>
-            <option value="600" selected>2x</option>
-            <option value="250">5x</option>
-            <option value="100">10x</option>
-          </select>
+      <div class="unified-dock">
+        <div class="dock-row-playback">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+            <button class="btn" id="stepBackBtn" title="Mundur 1 candle (State aman)">⏮️ -1</button>
+            <button class="btn btn-gold" id="playPauseBtn">▶️ Play</button>
+            <button class="btn btn-cyan" id="stepNextBtn">⏭️ +1 Candle</button>
+            <select id="speedSelect" style="width:auto;padding:7px 8px;">
+              <option value="1200">1x</option>
+              <option value="600" selected>2x</option>
+              <option value="250">5x</option>
+              <option value="90">10x</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <button class="btn" id="snapReplayBtn">📸 PNG</button>
+            <button class="btn btn-gold" id="saveNeonBtn">☁️ Neon</button>
+          </div>
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn" id="snapReplayBtn">📸 Snapshot</button>
-          <button class="btn btn-gold" id="saveNeonBtn">☁️ Simpan ke Neon</button>
+
+        <!-- One-Thumb Direct Execution Right Below Chart -->
+        <div class="dock-row-trade">
+          <button class="btn btn-buy" id="buyMarketBtn">🟢 BUY <span id="buyPriceTag" class="mono" style="font-size:11px;opacity:0.9;"></span></button>
+          <button class="btn btn-sell" id="sellMarketBtn">🔴 SELL <span id="sellPriceTag" class="mono" style="font-size:11px;opacity:0.9;"></span></button>
         </div>
       </div>
     </div>
 
+    <!-- Order Settings & Myfxbook Analytics -->
     <div class="workspace-split">
       <div class="card">
-        <div style="font-size:12px;font-weight:800;color:var(--gold);margin-bottom:8px;">⚡ EKSEKUSI ORDER (1:2 RR DEFAULT)</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:11.5px;font-weight:800;color:var(--gold);">⚡ PARAMETER RISIKO &amp; POSISI</span>
+          <div style="display:flex;gap:5px;">
+            <button class="chip" id="beAllBtn" title="Geser SL ke Entry untuk posisi profit">🛡️ BE</button>
+            <button class="chip" id="closeAllBtn" style="color:#fca5a5;">✕ Tutup Semua</button>
+          </div>
+        </div>
+
         <div class="acct-strip mono">
           <div class="mini-stat">
             <small>BALANCE</small>
@@ -356,9 +401,19 @@
             <strong id="acctFloat">$0.00</strong>
           </div>
           <div class="mini-stat">
-            <small>POSISI AKTIF</small>
+            <small>AKTIF</small>
             <strong id="openCount">0</strong>
           </div>
+        </div>
+
+        <!-- 1-Tap Quick Presets -->
+        <div class="chip-row mono">
+          <span class="chip" data-lot="0.01">0.01 Lot</span>
+          <span class="chip active" data-lot="0.10">0.10 Lot</span>
+          <span class="chip" data-lot="0.50">0.50 Lot</span>
+          <span class="chip" id="risk1PctChip" title="Hitung otomatis lot agar risiko maksimal 1% dari Balance">🎯 1% Risk</span>
+          <span class="chip active" data-rr="200,400">1:2 (200/400)</span>
+          <span class="chip" data-rr="200,600">1:3 (200/600)</span>
         </div>
 
         <div class="order-inputs mono">
@@ -376,19 +431,14 @@
           </div>
         </div>
 
-        <div class="order-actions">
-          <button class="btn btn-buy" id="buyMarketBtn">🟢 BUY MARKET</button>
-          <button class="btn btn-sell" id="sellMarketBtn">🔴 SELL MARKET</button>
-        </div>
-
-        <div style="margin-top:12px;font-size:11.5px;font-weight:700;color:var(--muted);">POSISI TERBUKA</div>
+        <div style="margin-top:8px;font-size:11px;font-weight:700;color:var(--muted);">POSISI TERBUKA</div>
         <div id="openPositionsList">
-          <div style="font-size:12px;color:var(--muted);padding:10px 0;">Belum ada posisi aktif. Tekan BUY atau SELL untuk menguji entry.</div>
+          <div style="font-size:11.5px;color:var(--muted);padding:8px 0;">Belum ada posisi aktif.</div>
         </div>
       </div>
 
       <div class="card">
-        <div style="font-size:12px;font-weight:800;color:var(--cyan);margin-bottom:8px;">📊 ANALITIK PERFORMA ALA MYFXBOOK</div>
+        <div style="font-size:11.5px;font-weight:800;color:var(--cyan);margin-bottom:8px;">📊 ANALITIK PERFORMA MYFXBOOK</div>
         <div class="metrics-grid mono">
           <div class="mini-stat">
             <small>WIN RATE</small>
@@ -416,12 +466,13 @@
           </div>
         </div>
 
-        <canvas id="equityCanvas" width="520" height="130"></canvas>
+        <canvas id="equityCanvas"></canvas>
       </div>
     </div>
 
+    <!-- Closed Trades Table -->
     <div class="card">
-      <div style="font-size:12px;font-weight:800;color:var(--gold);margin-bottom:4px;">📜 JURNAL TRANSAKSI TERTUTUP</div>
+      <div style="font-size:11.5px;font-weight:800;color:var(--gold);margin-bottom:4px;">📜 JURNAL TRANSAKSI TERTUTUP</div>
       <div class="tbl-wrap">
         <table class="mono">
           <thead>
@@ -456,8 +507,15 @@
     let allEvents = [];
     let currentIndex = 0;
     let playTimer = null;
-    let liveTimer = null;
+
+    // Non-overlapping Live Engine state
     let isLiveMode = false;
+    let liveLoopTimer = null;
+    let liveSeq = 0;
+    let latestQuote = { bid: null, ask: null, mid: null, source: 'Swissquote Spot XAU/USD' };
+
+    // Deterministic Time-Travel State Stack (Zero Look-Ahead Leakage)
+    let stateHistoryStack = [];
 
     let balance = INITIAL_BALANCE;
     let peakEquity = INITIAL_BALANCE;
@@ -495,7 +553,7 @@
       if (isError) { t.style.background = '#ef4444'; t.style.color = '#fff'; }
       t.textContent = msg;
       document.body.appendChild(t);
-      setTimeout(() => t.remove(), 3000);
+      setTimeout(() => t.remove(), 2600);
     }
 
     const ID_MONTHS = {
@@ -519,7 +577,6 @@
         const n = Number(s);
         return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
       }
-      // Handle Indonesian/English text date e.g. "06 Des 2024 20:30"
       const dmyText = s.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:.*?(\d{1,2}):(\d{2}))?/);
       if (dmyText) {
         const mon = ID_MONTHS[dmyText[2].toLowerCase()];
@@ -528,7 +585,6 @@
           const yr = Number(dmyText[3]);
           const hr = Number(dmyText[4] || 20);
           const mn = Number(dmyText[5] || 30);
-          // Treat WIB (+07:00)
           return Math.floor((Date.UTC(yr, mon, day, hr, mn) - 7 * 3600 * 1000) / 1000);
         }
       }
@@ -558,15 +614,15 @@
     function normalizeEvent(ev, idx) {
       if (!ev || typeof ev !== 'object') return null;
       let t = toUnixSec(
-        ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.entryTime ?? ev.timestamp ?? ev.datetime ?? ev.time
+        ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.entryTime ?? ev.timestamp ?? ev.datetime ?? ev.iso ?? ev.time
       );
-      if (!t && ev.date) {
-        const rawDate = String(ev.date).trim();
+      if (!t && (ev.date || ev.releaseDate)) {
+        const rawDate = String(ev.date || ev.releaseDate).trim();
         const timeMatch = String(ev.timeWib || ev.time || ev.wib || '20:30').match(/(\d{1,2}):(\d{2})/);
         const hhmm = timeMatch ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}` : '20:30';
         t = toUnixSec(`${rawDate} ${hhmm}`);
       }
-      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name ?? ev.title ?? ev.description ?? ev.signal ?? ev.type;
+      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name ?? ev.title ?? ev.description ?? ev.signal;
       if (!t || !title) return null;
       return {
         id: idx + 1,
@@ -574,8 +630,7 @@
         title: String(title),
         actual: ev.actualStr ?? ev.actual ?? '-',
         forecast: ev.forecastStr ?? ev.forecast ?? '-',
-        previous: ev.previousStr ?? ev.previous ?? '-',
-        signal: ev.direction ?? ev.side ?? ev.signal ?? ''
+        previous: ev.previousStr ?? ev.previous ?? '-'
       };
     }
 
@@ -596,9 +651,9 @@
             if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
               if (node.length > bestCandles.length) bestCandles = node;
             } else if (
-              'indicator' in sample || 'event' in sample || 'title' in sample || 'currency' in sample || 'impact' in sample ||
-              'newsName' in sample || 'news' in sample || 'actual' in sample ||
-              'actualStr' in sample || 'newsTime' in sample || 'entryTime' in sample
+              'indicator' in sample || 'event' in sample || 'title' in sample ||
+              'currency' in sample || 'impact' in sample || 'newsName' in sample ||
+              'actual' in sample || 'actualStr' in sample || 'newsTime' in sample
             ) {
               eventLists.push(node);
             }
@@ -672,12 +727,47 @@
       });
     }
 
+    function pushStateSnapshot() {
+      stateHistoryStack.push({
+        index: currentIndex,
+        balance,
+        peakEquity,
+        maxDrawdownPct,
+        equityHistory: [...equityHistory],
+        nextOrderId,
+        openPositions: openPositions.map((p) => ({
+          id: p.id, side: p.side, lot: p.lot,
+          entryPrice: p.entryPrice, slPrice: p.slPrice, tpPrice: p.tpPrice,
+          entryTime: p.entryTime, entryIndex: p.entryIndex
+        })),
+        closedTrades: closedTrades.map((t) => ({ ...t }))
+      });
+      if (stateHistoryStack.length > 400) stateHistoryStack.shift();
+    }
+
+    function restoreStateSnapshot(snap) {
+      openPositions.forEach(clearPriceLines);
+      currentIndex = snap.index;
+      balance = snap.balance;
+      peakEquity = snap.peakEquity;
+      maxDrawdownPct = snap.maxDrawdownPct;
+      equityHistory = [...snap.equityHistory];
+      nextOrderId = snap.nextOrderId;
+      closedTrades = snap.closedTrades.map((t) => ({ ...t }));
+      openPositions = snap.openPositions.map((p) => {
+        const cloned = { ...p };
+        attachPriceLines(cloned);
+        return cloned;
+      });
+    }
+
     function resetAccountState(keepIndex = true) {
       stopPlayback();
       stopLiveMode();
       openPositions.forEach(clearPriceLines);
       openPositions = [];
       closedTrades = [];
+      stateHistoryStack = [];
       balance = INITIAL_BALANCE;
       peakEquity = INITIAL_BALANCE;
       maxDrawdownPct = 0;
@@ -686,7 +776,7 @@
       if (!keepIndex && allCandles.length) {
         currentIndex = Math.min(30, allCandles.length - 1);
       }
-      renderReplayState();
+      renderReplayState(true);
     }
 
     function applySelectedPeriod() {
@@ -709,12 +799,19 @@
 
     async function loadMarketData() {
       const clockEl = document.getElementById('simClock');
-      clockEl.textContent = 'Mengunduh arsip asli Dukascopy H4...';
+      clockEl.textContent = 'Mengunduh data asli Dukascopy & Forex Factory...';
 
       try {
-        const res = await fetch('/api/xau-strategy?startYear=2020&endYear=2026');
-        const data = await res.json();
-        const { rawCandles, rawEvents } = collectArraysFromPayload(data);
+        const [stratRes, histRes] = await Promise.allSettled([
+          fetch('/api/xau-strategy?startYear=2020&endYear=2026'),
+          fetch('/api/history')
+        ]);
+
+        const stratJson = stratRes.status === 'fulfilled' && stratRes.value.ok ? await stratRes.value.json() : {};
+        const histJson = histRes.status === 'fulfilled' && histRes.value.ok ? await histRes.value.json() : {};
+
+        const { rawCandles, rawEvents: stratEvents } = collectArraysFromPayload(stratJson);
+        const { rawEvents: histEvents } = collectArraysFromPayload(histJson);
 
         const cMap = new Map();
         for (const item of rawCandles) {
@@ -724,27 +821,10 @@
         rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
 
         const eMap = new Map();
-        rawEvents.map(normalizeEvent).filter(Boolean).forEach((ev) => {
-          eMap.set(`${ev.time}-${ev.title}`, ev);
-        });
-
-        const extraUrls = ["/api/live-xau","/api/xau-strategy"];
-        for (const u of extraUrls) {
-          try {
-            const newsRes = await fetch(u);
-            if (!newsRes.ok) continue;
-            const newsJson = await newsRes.json();
-            const { rawEvents: extraEvents } = collectArraysFromPayload(newsJson);
-            extraEvents.map(normalizeEvent).filter(Boolean).forEach((ev) => {
-              eMap.set(`${ev.time}-${ev.title}`, ev);
-            });
-            if (Array.isArray(newsJson)) {
-              newsJson.map(normalizeEvent).filter(Boolean).forEach((ev) => {
-                eMap.set(`${ev.time}-${ev.title}`, ev);
-              });
-            }
-          } catch (_) {}
-        }
+        [...stratEvents, ...histEvents, ...(Array.isArray(histJson) ? histJson : [])]
+          .map(normalizeEvent)
+          .filter(Boolean)
+          .forEach((ev) => eMap.set(`${ev.time}-${ev.title}`, ev));
 
         rawArchiveEvents = Array.from(eMap.values()).sort((a, b) => a.time - b.time);
 
@@ -754,7 +834,7 @@
         }
 
         applySelectedPeriod();
-        showToast(`Data Asli Dimuat: ${allCandles.length} candle H4`);
+        showToast(`Siap! ${allCandles.length} candle H4 & ${allEvents.length} jadwal berita dimuat.`);
       } catch (err) {
         clockEl.textContent = 'Gagal memuat data: ' + err.message;
         showToast('Gagal memuat data pasar: ' + err.message, true);
@@ -764,7 +844,7 @@
     function populateEventJumpDropdown() {
       const sel = document.getElementById('eventJumpSelect');
       if (!allEvents.length) {
-        sel.innerHTML = '<option value="">Tidak ada data jadwal berita pada endpoint</option>';
+        sel.innerHTML = '<option value="">Tidak ada jadwal berita pada rentang ini</option>';
         return;
       }
       sel.innerHTML = allEvents.map((ev, idx) => (
@@ -772,93 +852,121 @@
       )).join('');
     }
 
-    function jumpToSelectedEvent() {
-      const idx = Number(document.getElementById('eventJumpSelect').value);
+    function jumpToEventIndex(idx) {
       const ev = allEvents[idx];
-      if (!ev || !allCandles.length) return;
+      if (!ev || !allCandles.length) {
+        showToast('Tidak ada jadwal berita berikutnya pada rentang ini.', true);
+        return;
+      }
       stopPlayback();
       stopLiveMode();
       let foundBar = allCandles.findIndex((c) => c.time >= ev.time);
       if (foundBar < 0) foundBar = allCandles.length - 1;
       currentIndex = Math.max(5, foundBar - 3);
-      renderReplayState();
+      stateHistoryStack = [];
+      document.getElementById('eventJumpSelect').value = String(idx);
+      renderReplayState(true);
       chart.timeScale().scrollToRealTime();
-      showToast(`Melompat ke 3 candle sebelum ${ev.title}`);
+      showToast(`Pra-Rilis (-3 H4): ${ev.title} (${formatWib(ev.time)})`);
     }
 
-    async function pollLiveTick() {
+    function jumpToNextNewsEvent() {
+      if (!allEvents.length || !allCandles.length) return;
+      const curTime = allCandles[currentIndex]?.time || 0;
+      const nextIdx = allEvents.findIndex((e) => e.time > curTime + 14400);
+      jumpToEventIndex(nextIdx >= 0 ? nextIdx : 0);
+    }
+
+    // Non-overlapping Self-Scheduling Async Live Tick Engine
+    async function runLiveCycle(mySeq) {
+      if (!isLiveMode || mySeq !== liveSeq) return;
       const nowSec = Math.floor(Date.now() / 1000);
       document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
 
       try {
         const res = await fetch('/api/live-xau');
         const json = await res.json();
-        if (!json.ok || !json.price) {
-          document.getElementById('dataSourceBadge').textContent = '🔴 LIVE SPOT XAU/USD';
-          return;
-        }
+        if (!isLiveMode || mySeq !== liveSeq) return;
 
-        const livePrice = Number(json.price);
-        const h4Bucket = Math.floor(nowSec / 14400) * 14400;
-
-        let last = allCandles[allCandles.length - 1];
-        if (!last || last.time < h4Bucket) {
-          const openPrice = last ? last.close : livePrice;
-          last = {
-            time: h4Bucket,
-            open: openPrice,
-            high: Math.max(openPrice, livePrice),
-            low: Math.min(openPrice, livePrice),
-            close: livePrice
+        if (json.ok && json.price) {
+          const livePrice = Number(json.price);
+          latestQuote = {
+            bid: Number(json.bid || livePrice),
+            ask: Number(json.ask || livePrice),
+            mid: livePrice,
+            source: json.source || 'Spot XAU/USD'
           };
-          allCandles.push(last);
-        } else {
-          last.high = Math.max(last.high, livePrice);
-          last.low = Math.min(last.low, livePrice);
-          last.close = livePrice;
-        }
 
-        currentIndex = allCandles.length - 1;
-        evaluateOpenPositionsOnCandle(last);
-        renderReplayState();
-        document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
-        const spreadTxt = json.bid && json.ask ? ` (Bid ${json.bid} / Ask ${json.ask})` : '';
-        document.getElementById('simPrice').textContent = `XAUUSD: ${livePrice.toFixed(2)}${spreadTxt}`;
-        document.getElementById('dataSourceBadge').textContent = `🔴 ${json.source.toUpperCase()}`;
+          const h4Bucket = Math.floor(nowSec / 14400) * 14400;
+          let last = allCandles[allCandles.length - 1];
+          const isNewBar = !last || last.time < h4Bucket;
+
+          if (isNewBar) {
+            const openPrice = last ? last.close : livePrice;
+            last = {
+              time: h4Bucket,
+              open: openPrice,
+              high: Math.max(openPrice, livePrice),
+              low: Math.min(openPrice, livePrice),
+              close: livePrice
+            };
+            allCandles.push(last);
+            currentIndex = allCandles.length - 1;
+            candleSeries.setData(allCandles);
+          } else {
+            last.high = Math.max(last.high, livePrice);
+            last.low = Math.min(last.low, livePrice);
+            last.close = livePrice;
+            currentIndex = allCandles.length - 1;
+            candleSeries.update(last); // Incremental update without resetting user zoom!
+          }
+
+          evaluateOpenPositionsOnCandle(last);
+          updateHudAndPositions(last);
+          document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
+          document.getElementById('simPrice').textContent = `${livePrice.toFixed(2)} (B:${latestQuote.bid.toFixed(2)} / A:${latestQuote.ask.toFixed(2)})`;
+          document.getElementById('dataSourceBadge').textContent = `🔴 ${latestQuote.source.toUpperCase()}`;
+        }
       } catch (_) {}
+
+      if (isLiveMode && mySeq === liveSeq) {
+        liveLoopTimer = setTimeout(() => runLiveCycle(mySeq), 3500);
+      }
     }
 
     function toggleLiveMode() {
       if (isLiveMode) {
         stopLiveMode();
-        renderReplayState();
+        renderReplayState(true);
         return;
       }
       stopPlayback();
       isLiveMode = true;
+      liveSeq++;
       const btn = document.getElementById('liveModeBtn');
       btn.classList.add('active');
-      btn.textContent = '⏹️ Stop Live';
-      document.getElementById('modeLabel').textContent = 'PASAR REAL-TIME:';
+      btn.textContent = '⏹️ Stop';
+      document.getElementById('modeLabel').textContent = 'LIVE:';
       currentIndex = Math.max(0, allCandles.length - 1);
-      renderReplayState();
+      renderReplayState(true);
       chart.timeScale().scrollToRealTime();
-      pollLiveTick();
-      liveTimer = setInterval(pollLiveTick, 4000);
-      showToast('Mode Live Real-Time XAU/USD aktif (update tiap 4 detik)');
+      runLiveCycle(liveSeq);
+      showToast('Live Real-Time XAU/USD aktif (Bid/Ask institusional)');
     }
 
     function stopLiveMode() {
-      if (liveTimer) {
-        clearInterval(liveTimer);
-        liveTimer = null;
-      }
       isLiveMode = false;
+      liveSeq++;
+      if (liveLoopTimer) {
+        clearTimeout(liveLoopTimer);
+        liveLoopTimer = null;
+      }
+      latestQuote = { bid: null, ask: null, mid: null, source: 'DUKASCOPY H4' };
       const btn = document.getElementById('liveModeBtn');
       btn.classList.remove('active');
-      btn.textContent = '🔴 Live Real-Time';
-      document.getElementById('modeLabel').textContent = 'WAKTU DATA ASLI:';
-      document.getElementById('dataSourceBadge').textContent = 'DUKASCOPY SPOT H4';
+      btn.textContent = '🔴 Live';
+      document.getElementById('modeLabel').textContent = 'WAKTU:';
+      document.getElementById('dataSourceBadge').textContent = 'DUKASCOPY H4';
     }
 
     function evaluateOpenPositionsOnCandle(candle) {
@@ -868,11 +976,26 @@
         let reason = '';
 
         if (pos.side === 'BUY') {
-          if (candle.low <= pos.slPrice) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
-          else if (candle.high >= pos.tpPrice) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+          const hitSl = candle.low <= pos.slPrice;
+          const hitTp = candle.high >= pos.tpPrice;
+          if (hitSl && hitTp) {
+            // Open-proximity intra-bar solver
+            const distSl = Math.abs(candle.open - pos.slPrice);
+            const distTp = Math.abs(candle.open - pos.tpPrice);
+            if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+            else { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+          } else if (hitSl) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+          else if (hitTp) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
         } else {
-          if (candle.high >= pos.slPrice) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
-          else if (candle.low <= pos.tpPrice) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+          const hitSl = candle.high >= pos.slPrice;
+          const hitTp = candle.low <= pos.tpPrice;
+          if (hitSl && hitTp) {
+            const distSl = Math.abs(candle.open - pos.slPrice);
+            const distTp = Math.abs(candle.open - pos.tpPrice);
+            if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+            else { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+          } else if (hitSl) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+          else if (hitTp) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
         }
 
         if (hitPrice !== null) {
@@ -914,11 +1037,17 @@
     function openMarketOrder(side) {
       const candle = allCandles[currentIndex];
       if (!candle) return;
+      pushStateSnapshot();
+
       const lot = Math.max(0.01, Number(document.getElementById('lotInput').value || 0.1));
       const slPips = Math.max(10, Number(document.getElementById('slPipsInput').value || 200));
       const tpPips = Math.max(10, Number(document.getElementById('tpPipsInput').value || 400));
 
-      const entryPrice = candle.close;
+      // Apply real Ask/Bid spread in Live Mode, exact close in Historical Replay
+      const entryPrice = isLiveMode && latestQuote.ask && latestQuote.bid
+        ? (side === 'BUY' ? latestQuote.ask : latestQuote.bid)
+        : candle.close;
+
       const slPrice = side === 'BUY'
         ? Number((entryPrice - slPips * PIP_SIZE).toFixed(2))
         : Number((entryPrice + slPips * PIP_SIZE).toFixed(2));
@@ -938,7 +1067,7 @@
       };
       attachPriceLines(pos);
       openPositions.push(pos);
-      renderReplayState();
+      updateHudAndPositions(candle);
       showToast(`${side} ${lot} lot @ ${entryPrice.toFixed(2)}`);
     }
 
@@ -949,17 +1078,25 @@
         showToast('Mencapai candle terakhir.');
         return;
       }
+      pushStateSnapshot();
       currentIndex++;
       const newCandle = allCandles[currentIndex];
       evaluateOpenPositionsOnCandle(newCandle);
-      renderReplayState();
+      renderReplayState(true);
     }
 
     function stepBackward() {
       if (isLiveMode) stopLiveMode();
+      stopPlayback();
+      if (stateHistoryStack.length > 0) {
+        const prev = stateHistoryStack.pop();
+        restoreStateSnapshot(prev);
+        renderReplayState(true);
+        return;
+      }
       if (currentIndex <= 1) return;
       currentIndex--;
-      renderReplayState();
+      renderReplayState(true);
     }
 
     function togglePlay() {
@@ -981,11 +1118,13 @@
       document.getElementById('playPauseBtn').textContent = '▶️ Play';
     }
 
-    function renderReplayState() {
+    function renderReplayState(fullSeriesReset = true) {
       if (!allCandles.length) return;
       const visible = allCandles.slice(0, currentIndex + 1);
       const currentCandle = visible[visible.length - 1];
-      candleSeries.setData(visible);
+      if (fullSeriesReset) {
+        candleSeries.setData(visible);
+      }
 
       const revealedEvents = allEvents.filter((e) => e.time <= currentCandle.time);
       const markers = revealedEvents.slice(-30).map((e) => ({
@@ -997,33 +1136,41 @@
       }));
       candleSeries.setMarkers(markers);
 
-      if (isLiveMode) {
-        document.getElementById('simClock').textContent = `${formatWib(Math.floor(Date.now() / 1000))} (LIVE)`;
-        document.getElementById('dataSourceBadge').textContent = '🔴 SPOT XAU/USD LIVE';
-      } else {
+      if (!isLiveMode) {
         document.getElementById('simClock').textContent = formatWib(currentCandle.time);
         document.getElementById('dataSourceBadge').textContent = getMarketSessionWib(currentCandle.time);
+        document.getElementById('simPrice').textContent = `XAUUSD: ${currentCandle.close.toFixed(2)}`;
       }
-      document.getElementById('simPrice').textContent = `XAUUSD: ${currentCandle.close.toFixed(2)}`;
-      document.getElementById('barCounter').textContent = `${currentIndex + 1} / ${allCandles.length}`;
 
       const activeNews = revealedEvents.filter((e) => currentCandle.time - e.time >= 0 && currentCandle.time - e.time < 14400);
       const alertBox = document.getElementById('newsAlertBox');
       if (activeNews.length) {
         const ev = activeNews[activeNews.length - 1];
         alertBox.style.display = 'block';
-        alertBox.innerHTML = `📰 <strong>RILIS BERITA AKTIF (${formatWib(ev.time)}):</strong> ${ev.title} — Aktual: <strong>${ev.actual}</strong> | Ramalan: <strong>${ev.forecast}</strong> | Sebelumnya: <strong>${ev.previous}</strong>`;
+        alertBox.innerHTML = `📰 <strong>RILIS BERITA (${formatWib(ev.time)}):</strong> ${ev.title} — Act: <strong>${ev.actual}</strong> | Fc: <strong>${ev.forecast}</strong> | Prev: <strong>${ev.previous}</strong>`;
       } else {
         alertBox.style.display = 'none';
       }
 
+      updateHudAndPositions(currentCandle);
+    }
+
+    function updateHudAndPositions(currentCandle) {
+      document.getElementById('barCounter').textContent = `${currentIndex + 1} / ${allCandles.length}`;
+
+      const buyPx = isLiveMode && latestQuote.ask ? latestQuote.ask : currentCandle.close;
+      const sellPx = isLiveMode && latestQuote.bid ? latestQuote.bid : currentCandle.close;
+      document.getElementById('buyPriceTag').textContent = `@ ${buyPx.toFixed(2)}`;
+      document.getElementById('sellPriceTag').textContent = `@ ${sellPx.toFixed(2)}`;
+
       let floatingUsd = 0;
       const openListEl = document.getElementById('openPositionsList');
       if (!openPositions.length) {
-        openListEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:10px 0;">Belum ada posisi aktif. Tekan BUY atau SELL untuk menguji entry.</div>';
+        openListEl.innerHTML = '<div style="font-size:11.5px;color:var(--muted);padding:8px 0;">Belum ada posisi aktif.</div>';
       } else {
         openListEl.innerHTML = openPositions.map((pos) => {
-          const diff = pos.side === 'BUY' ? (currentCandle.close - pos.entryPrice) : (pos.entryPrice - currentCandle.close);
+          const exitRef = pos.side === 'BUY' ? sellPx : buyPx;
+          const diff = pos.side === 'BUY' ? (exitRef - pos.entryPrice) : (pos.entryPrice - exitRef);
           const pips = Number((diff / PIP_SIZE).toFixed(1));
           const usd = Number((pips * PIP_VALUE_PER_LOT * pos.lot).toFixed(2));
           floatingUsd += usd;
@@ -1033,11 +1180,11 @@
               <div>
                 <strong class="${pos.side === 'BUY' ? 'badge-buy' : 'badge-sell'}">${pos.side} ${pos.lot}</strong>
                 <span>@ ${pos.entryPrice.toFixed(2)}</span>
-                <div style="font-size:10.5px;color:var(--muted);">SL: ${pos.slPrice.toFixed(2)} | TP: ${pos.tpPrice.toFixed(2)}</div>
+                <div style="font-size:10px;color:var(--muted);">SL: ${pos.slPrice.toFixed(2)} | TP: ${pos.tpPrice.toFixed(2)}</div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <strong style="color:${color};">${pips >= 0 ? '+' : ''}${pips} pips (${usd >= 0 ? '+$' : '-$'}${Math.abs(usd).toFixed(2)})</strong>
-                <button class="btn" data-close-id="${pos.id}" style="padding:5px 9px;font-size:11px;">Tutup</button>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <strong style="color:${color};">${pips >= 0 ? '+' : ''}${pips}p (${usd >= 0 ? '+$' : '-$'}${Math.abs(usd).toFixed(2)})</strong>
+                <button class="btn" data-close-id="${pos.id}" style="padding:4px 8px;font-size:10.5px;">Tutup</button>
               </div>
             </div>
           `;
@@ -1048,8 +1195,10 @@
             const id = Number(btn.dataset.closeId);
             const pos = openPositions.find((p) => p.id === id);
             if (pos) {
-              closePosition(pos, currentCandle.close, isLiveMode ? Math.floor(Date.now() / 1000) : currentCandle.time, 'MANUAL', true);
-              renderReplayState();
+              pushStateSnapshot();
+              const closePx = pos.side === 'BUY' ? sellPx : buyPx;
+              closePosition(pos, closePx, isLiveMode ? Math.floor(Date.now() / 1000) : currentCandle.time, 'MANUAL', true);
+              updateHudAndPositions(currentCandle);
             }
           };
         });
@@ -1112,43 +1261,53 @@
       drawEquityCurve();
     }
 
+    // High-DPI Retina Equity Curve
     function drawEquityCurve() {
       const canvas = document.getElementById('equityCanvas');
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const cssW = canvas.clientWidth || 340;
+      const cssH = canvas.clientHeight || 135;
+      if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
+        canvas.width = Math.floor(cssW * dpr);
+        canvas.height = Math.floor(cssH * dpr);
+      }
 
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
       ctx.fillStyle = '#0b1120';
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, cssW, cssH);
 
       if (equityHistory.length < 2) {
         ctx.fillStyle = '#64748b';
-        ctx.font = '12px monospace';
-        ctx.fillText('Kurva ekuitas akan tampil setelah transaksi pertama ditutup', 16, h / 2);
+        ctx.font = '11px monospace';
+        ctx.fillText('Kurva ekuitas tampil setelah transaksi ditutup', 14, cssH / 2);
+        ctx.restore();
         return;
       }
 
       const minVal = Math.min(...equityHistory) * 0.998;
       const maxVal = Math.max(...equityHistory) * 1.002;
       const span = Math.max(1, maxVal - minVal);
+      const isUp = balance >= INITIAL_BALANCE;
 
-      ctx.strokeStyle = balance >= INITIAL_BALANCE ? '#10b981' : '#ef4444';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = isUp ? '#10b981' : '#ef4444';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       equityHistory.forEach((val, idx) => {
-        const x = 14 + (idx / (equityHistory.length - 1)) * (w - 28);
-        const y = h - 16 - ((val - minVal) / span) * (h - 32);
+        const x = 12 + (idx / (equityHistory.length - 1)) * (cssW - 24);
+        const y = cssH - 14 - ((val - minVal) / span) * (cssH - 28);
         if (idx === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
       ctx.stroke();
+      ctx.restore();
     }
 
     async function saveReplayToNeon() {
       const btn = document.getElementById('saveNeonBtn');
       btn.disabled = true;
-      btn.textContent = 'Menyimpan...';
+      btn.textContent = '...';
       try {
         const totalTrades = closedTrades.length;
         const wins = closedTrades.filter((t) => t.pnl > 0).length;
@@ -1160,7 +1319,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: `${isLiveMode ? 'Live Real-Time' : 'Replay'} XAUUSD H4 • ${period}`,
+            title: `${isLiveMode ? 'Live' : 'Replay'} XAUUSD H4 • ${period}`,
             dateRange: period,
             totalTrades,
             winRate,
@@ -1178,7 +1337,7 @@
         showToast(err.message, true);
       } finally {
         btn.disabled = false;
-        btn.textContent = '☁️ Simpan ke Neon';
+        btn.textContent = '☁️ Neon';
       }
     }
 
@@ -1189,11 +1348,68 @@
       link.download = `XAUUSD-${isLiveMode ? 'Live' : 'Replay'}-${Date.now()}.png`;
       link.href = c.toDataURL('image/png');
       link.click();
-      showToast('Snapshot berhasil diunduh!');
+      showToast('Snapshot PNG diunduh!');
     }
 
+    // Preset Chip Bindings
+    document.querySelectorAll('[data-lot]').forEach((chip) => {
+      chip.onclick = () => {
+        document.querySelectorAll('[data-lot]').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        document.getElementById('lotInput').value = chip.dataset.lot;
+      };
+    });
+
+    document.querySelectorAll('[data-rr]').forEach((chip) => {
+      chip.onclick = () => {
+        document.querySelectorAll('[data-rr]').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        const [sl, tp] = chip.dataset.rr.split(',');
+        document.getElementById('slPipsInput').value = sl;
+        document.getElementById('tpPipsInput').value = tp;
+      };
+    });
+
+    document.getElementById('risk1PctChip').onclick = () => {
+      const slPips = Math.max(10, Number(document.getElementById('slPipsInput').value || 200));
+      const riskUsd = balance * 0.01;
+      const calcLot = Math.max(0.01, Number((riskUsd / (slPips * PIP_VALUE_PER_LOT)).toFixed(2)));
+      document.getElementById('lotInput').value = calcLot;
+      showToast(`Auto 1% Risk ($${riskUsd.toFixed(0)}): ${calcLot} lot`);
+    };
+
+    document.getElementById('beAllBtn').onclick = () => {
+      const cur = allCandles[currentIndex];
+      if (!cur || !openPositions.length) return;
+      let moved = 0;
+      openPositions.forEach((pos) => {
+        const inProfit = pos.side === 'BUY' ? cur.close > pos.entryPrice : cur.close < pos.entryPrice;
+        if (inProfit && pos.slPrice !== pos.entryPrice) {
+          clearPriceLines(pos);
+          pos.slPrice = pos.entryPrice;
+          attachPriceLines(pos);
+          moved++;
+        }
+      });
+      updateHudAndPositions(cur);
+      showToast(moved ? `${moved} posisi digeser ke Breakeven!` : 'Belum ada posisi profit untuk BE.', !moved);
+    };
+
+    document.getElementById('closeAllBtn').onclick = () => {
+      const cur = allCandles[currentIndex];
+      if (!cur || !openPositions.length) return;
+      pushStateSnapshot();
+      const t = isLiveMode ? Math.floor(Date.now() / 1000) : cur.time;
+      [...openPositions].forEach((pos) => closePosition(pos, cur.close, t, 'CLOSE ALL', true));
+      updateHudAndPositions(cur);
+      showToast('Semua posisi ditutup.');
+    };
+
     document.getElementById('periodSelect').onchange = applySelectedPeriod;
-    document.getElementById('jumpEventBtn').onclick = jumpToSelectedEvent;
+    document.getElementById('eventJumpSelect').onchange = (e) => {
+      if (e.target.value !== '') jumpToEventIndex(Number(e.target.value));
+    };
+    document.getElementById('nextNewsBtn').onclick = jumpToNextNewsEvent;
     document.getElementById('liveModeBtn').onclick = toggleLiveMode;
     document.getElementById('resetSessionBtn').onclick = () => resetAccountState(false);
     document.getElementById('stepNextBtn').onclick = stepForward;
