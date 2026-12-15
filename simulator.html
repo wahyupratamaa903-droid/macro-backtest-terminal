@@ -1359,28 +1359,47 @@
 
       if (!rawArchiveCandles.length) return;
 
-      const filtered = rawArchiveCandles.filter((c) => c.time >= startSec && c.time <= endSec);
-      if (!filtered.length) {
+      let firstIdxInArchive = rawArchiveCandles.findIndex((c) => c.time >= startSec && c.time <= endSec);
+      if (firstIdxInArchive < 0) {
         showToast('Tidak ada data candle pada rentang tanggal tersebut (pasar libur/akhir pekan).', true);
         return;
       }
 
-      allCandles = filtered;
+      // Lewati stub candle libur 0-range (open === high === low === close) jika candle berikutnya masih di rentang sama
+      while (
+        firstIdxInArchive + 1 < rawArchiveCandles.length &&
+        rawArchiveCandles[firstIdxInArchive + 1].time <= endSec &&
+        rawArchiveCandles[firstIdxInArchive].high === rawArchiveCandles[firstIdxInArchive].low
+      ) {
+        firstIdxInArchive++;
+      }
+
+      // Sertakan 80 candle konteks historis sebelumnya agar chart langsung terisi penuh seperti TradingView Bar Replay
+      const contextStartIdx = Math.max(0, firstIdxInArchive - 80);
+      const sliced = [];
+      let targetCursor = 0;
+      for (let i = contextStartIdx; i < rawArchiveCandles.length; i++) {
+        const c = rawArchiveCandles[i];
+        if (c.time > endSec) break;
+        if (i === firstIdxInArchive) targetCursor = sliced.length;
+        sliced.push(c);
+      }
+
+      allCandles = sliced;
       openPositions.forEach(clearPriceLines);
       openPositions = [];
       stateHistoryStack = [];
       if (jumpToStart) {
-        currentIndex = 0;
+        currentIndex = targetCursor;
       }
       renderReplayState(true);
-      setTimeout(() => chart.timeScale().fitContent(), 60);
-
-      const firstBarWibDate = new Intl.DateTimeFormat('sv-SE', {
-        timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
-      }).format(new Date(allCandles[0].time * 1000));
-      if (firstBarWibDate > appliedStartIso) {
-        showToast(`Pasar libur pada ${isoToDisplay(appliedStartIso)}. Mulai candle pertama: ${isoToDisplay(firstBarWibDate)}`);
-      }
+      setTimeout(() => {
+        const visibleBars = Math.min(85, currentIndex + 1);
+        chart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, currentIndex - visibleBars + 5),
+          to: currentIndex + 6
+        });
+      }, 60);
     }
 
     function populateMacroEventsUI() {
@@ -1392,7 +1411,7 @@
 
       if (!allEvents.length) {
         sel.innerHTML = '<option value="">Tidak ada jadwal NFP/CPI/Suku Bunga pada rentang ini</option>';
-        pillsBox.innerHTML = '<span style="font-size:11px;color:var(--muted);">Pilih rentang tahun/bulan lain untuk melihat rilis NFP, CPI, & Suku Bunga.</span>';
+        pillsBox.innerHTML = '<div style="font-size:11px;color:var(--muted);white-space:normal;line-height:1.4;">Pilih rentang tahun/bulan lain untuk melihat rilis NFP, CPI, &amp; Suku Bunga.</div>';
         return;
       }
 

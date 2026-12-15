@@ -1,10 +1,7 @@
 import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const MONTHS_MAP = {
   jan: 0, januari: 0, january: 0,
@@ -33,7 +30,7 @@ function parseTimeParts(rawTime) {
   return { hh, mm, isWib: !ampm };
 }
 
-function parseTimestampSec(ev) {
+function parseTimestampSec(ev, fallbackDateKey = '') {
   const raw = ev.timestamp ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.iso ?? ev.datetime;
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 1e8) {
     return raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
@@ -47,21 +44,19 @@ function parseTimestampSec(ev) {
     if (Number.isFinite(p)) return Math.floor(p / 1000);
   }
 
-  const dateStr = String(ev.date || ev.releaseDate || ev.day || ev.time || '').trim();
+  const dateStr = String(ev.date || ev.releaseDate || ev.day || fallbackDateKey || ev.time || '').trim();
   const { hh, mm, isWib } = parseTimeParts(ev.timeWib ?? ev.time ?? ev.wib ?? ev.hour);
   const tzOffsetMs = isWib ? 7 * 3600 * 1000 : -5 * 3600 * 1000;
 
-  // YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD
   const ymd = dateStr.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (ymd) {
     return Math.floor((Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), hh, mm) - tzOffsetMs) / 1000);
   }
 
-  // MM-DD-YYYY or DD-MM-YYYY (Forex Factory format)
   const mdyNum = dateStr.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
   if (mdyNum) {
-    let a = Number(mdyNum[1]);
-    let b = Number(mdyNum[2]);
+    const a = Number(mdyNum[1]);
+    const b = Number(mdyNum[2]);
     const y = Number(mdyNum[3]);
     let month = a - 1;
     let day = b;
@@ -69,7 +64,6 @@ function parseTimestampSec(ev) {
     return Math.floor((Date.UTC(y, month, day, hh, mm) - tzOffsetMs) / 1000);
   }
 
-  // DD MMM YYYY
   const dmyText = dateStr.match(/(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})/);
   if (dmyText) {
     const mon = MONTHS_MAP[dmyText[2].toLowerCase()];
@@ -78,7 +72,6 @@ function parseTimestampSec(ev) {
     }
   }
 
-  // MMM DD, YYYY
   const mdyText = dateStr.match(/([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})/);
   if (mdyText) {
     const mon = MONTHS_MAP[mdyText[1].toLowerCase()];
@@ -98,52 +91,47 @@ function classifyMacroCategory(title) {
   return null;
 }
 
-function flattenRecords(input, out = [], depth = 0) {
-  if (!input || depth > 5) return out;
+function isEventLike(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+  return Boolean(
+    obj.indicator ?? obj.event ?? obj.title ?? obj.newsName ?? obj.news ?? obj.name ??
+    obj.actual ?? obj.actualStr ?? obj.forecast ?? obj.forecastStr
+  );
+}
+
+function flattenRecords(input, out = [], inheritedKey = '', depth = 0) {
+  if (!input || depth > 6) return out;
   if (Array.isArray(input)) {
     for (const item of input) {
-      if (item && typeof item === 'object' && !Array.isArray(item)) out.push(item);
-      else flattenRecords(item, out, depth + 1);
+      if (isEventLike(item)) out.push({ ...item, _parentKey: inheritedKey });
+      else flattenRecords(item, out, inheritedKey, depth + 1);
     }
     return out;
   }
   if (typeof input === 'object') {
-    for (const val of Object.values(input)) {
-      flattenRecords(val, out, depth + 1);
+    if (isEventLike(input)) {
+      out.push({ ...input, _parentKey: inheritedKey });
+      return out;
+    }
+    for (const [k, val] of Object.entries(input)) {
+      const nextKey = /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/.test(k) ? k : inheritedKey;
+      flattenRecords(val, out, nextKey, depth + 1);
     }
   }
   return out;
 }
 
-function loadVerifiedNewsRaw() {
-  // Static URL reference so Vercel bundles api/_data/ff-verified-2007-2025.json
+async function loadDataset() {
   try {
-    const directUrl = new URL('./_data/ff-verified-2007-2025.json', import.meta.url);
-    return JSON.parse(fs.readFileSync(directUrl, 'utf8'));
-  } catch (_) {}
-
-  const candidateDirs = [
-    path.join(__dirname, '_data'),
-    path.join(process.cwd(), 'api', '_data'),
-    path.join(process.cwd(), 'data')
-  ];
-
-  for (const dir of candidateDirs) {
-    try {
-      if (!fs.existsSync(dir)) continue;
-      const files = fs.readdirSync(dir).filter((f) => /ff|verified|news|macro|calendar/i.test(f));
-      for (const file of files) {
-        const full = path.join(dir, file);
-        if (file.endsWith('.json')) {
-          return JSON.parse(fs.readFileSync(full, 'utf8'));
-        }
-        if (file.endsWith('.js') || file.endsWith('.cjs')) {
-          return require(full);
-        }
-      }
-    } catch (_) {}
+    const fileUrl = new URL("./_data/ff-verified-2007-2025.js", import.meta.url);
+    if (fileUrl.pathname.endsWith('.json')) {
+      return JSON.parse(fs.readFileSync(fileUrl, 'utf8'));
+    }
+    const mod = await import(fileUrl.href);
+    return mod.default || mod;
+  } catch (_) {
+    return require("./_data/ff-verified-2007-2025.js");
   }
-  return [];
 }
 
 export default async function handler(req, res) {
@@ -151,7 +139,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
 
   try {
-    const rawJson = loadVerifiedNewsRaw();
+    const rawJson = await loadDataset();
     const records = flattenRecords(rawJson);
     const dedup = new Map();
 
@@ -163,7 +151,7 @@ export default async function handler(req, res) {
       const category = classifyMacroCategory(title);
       if (!category) continue;
 
-      const time = parseTimestampSec(ev);
+      const time = parseTimestampSec(ev, ev._parentKey);
       if (!time) continue;
 
       const key = `${time}-${category}`;
@@ -188,6 +176,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
+      sourceFile: "./_data/ff-verified-2007-2025.js",
       rawCount: records.length,
       count: events.length,
       events
