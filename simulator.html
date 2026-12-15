@@ -498,6 +498,13 @@
       setTimeout(() => t.remove(), 3000);
     }
 
+    const ID_MONTHS = {
+      jan: 0, januari: 0, feb: 1, februari: 1, mar: 2, maret: 2,
+      apr: 3, april: 3, mei: 4, may: 4, jun: 5, juni: 5,
+      jul: 6, juli: 6, agu: 7, agustus: 7, aug: 7, sep: 8, september: 8,
+      okt: 9, oktober: 9, oct: 9, nov: 10, november: 10, des: 11, desember: 11, dec: 11
+    };
+
     function toUnixSec(val) {
       if (val == null) return 0;
       if (typeof val === 'number') {
@@ -511,6 +518,19 @@
       if (/^\d+$/.test(s)) {
         const n = Number(s);
         return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+      }
+      // Handle Indonesian/English text date e.g. "06 Des 2024 20:30"
+      const dmyText = s.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:.*?(\d{1,2}):(\d{2}))?/);
+      if (dmyText) {
+        const mon = ID_MONTHS[dmyText[2].toLowerCase()];
+        if (mon !== undefined) {
+          const day = Number(dmyText[1]);
+          const yr = Number(dmyText[3]);
+          const hr = Number(dmyText[4] || 20);
+          const mn = Number(dmyText[5] || 30);
+          // Treat WIB (+07:00)
+          return Math.floor((Date.UTC(yr, mon, day, hr, mn) - 7 * 3600 * 1000) / 1000);
+        }
       }
       const normalized = s.includes('T') ? s : s.replace(' ', 'T');
       const withTz = /([+-]\d{2}:?\d{2}|Z)$/i.test(normalized) ? normalized : `${normalized}Z`;
@@ -538,16 +558,15 @@
     function normalizeEvent(ev, idx) {
       if (!ev || typeof ev !== 'object') return null;
       let t = toUnixSec(
-        ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.timestamp ?? ev.datetime ?? ev.time
+        ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.entryTime ?? ev.timestamp ?? ev.datetime ?? ev.time
       );
       if (!t && ev.date) {
-        const dateStr = String(ev.date).slice(0, 10);
-        const timeStr = String(ev.timeWib || ev.time || ev.wib || '20:30').match(/\d{1,2}:\d{2}/)?.[0] || '20:30';
-        const hhmm = timeStr.length === 4 ? `0${timeStr}` : timeStr;
-        const parsedWib = Date.parse(`${dateStr}T${hhmm}:00+07:00`);
-        if (Number.isFinite(parsedWib)) t = Math.floor(parsedWib / 1000);
+        const rawDate = String(ev.date).trim();
+        const timeMatch = String(ev.timeWib || ev.time || ev.wib || '20:30').match(/(\d{1,2}):(\d{2})/);
+        const hhmm = timeMatch ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}` : '20:30';
+        t = toUnixSec(`${rawDate} ${hhmm}`);
       }
-      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.name ?? ev.title;
+      const title = ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name ?? ev.title ?? ev.type;
       if (!t || !title) return null;
       return {
         id: idx + 1,
@@ -562,11 +581,11 @@
 
     function collectArraysFromPayload(root) {
       let bestCandles = [];
-      let bestEvents = [];
+      const eventLists = [];
       const seen = new Set();
 
       function walk(node, depth) {
-        if (!node || typeof node !== 'object' || depth > 4 || seen.has(node)) return;
+        if (!node || typeof node !== 'object' || depth > 5 || seen.has(node)) return;
         seen.add(node);
 
         if (Array.isArray(node) && node.length > 0) {
@@ -576,14 +595,12 @@
           } else if (sample && typeof sample === 'object') {
             if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
               if (node.length > bestCandles.length) bestCandles = node;
-            }
-            if (
-              'actual' in sample || 'actualStr' in sample ||
-              'forecast' in sample || 'indicator' in sample ||
-              'newsTime' in sample || 'releaseTime' in sample ||
-              'event' in sample
+            } else if (
+              'indicator' in sample || 'event' in sample || 'title' in sample ||
+              'newsName' in sample || 'news' in sample || 'actual' in sample ||
+              'actualStr' in sample || 'newsTime' in sample || 'entryTime' in sample
             ) {
-              if (node.length > bestEvents.length) bestEvents = node;
+              eventLists.push(node);
             }
           }
           return;
@@ -595,7 +612,7 @@
       }
 
       walk(root, 0);
-      return { rawCandles: bestCandles, rawEvents: bestEvents };
+      return { rawCandles: bestCandles, rawEvents: eventLists.flat() };
     }
 
     function formatWib(unixSec) {
@@ -682,7 +699,8 @@
 
       const minT = allCandles[0]?.time || startSec;
       const maxT = allCandles[allCandles.length - 1]?.time || endSec;
-      allEvents = rawArchiveEvents.filter((e) => e.time >= minT - 86400 && e.time <= maxT + 86400);
+      const scopedEvents = rawArchiveEvents.filter((e) => e.time >= minT - 86400 && e.time <= maxT + 86400);
+      allEvents = scopedEvents.length ? scopedEvents : [...rawArchiveEvents];
 
       populateEventJumpDropdown();
       resetAccountState(false);
@@ -710,13 +728,12 @@
           eMap.set(`${ev.time}-${ev.title}`, ev);
         });
 
-        // Also check /api/news to ensure full verified Forex Factory event coverage
         try {
           const newsRes = await fetch('/api/news');
           if (newsRes.ok) {
             const newsJson = await newsRes.json();
-            const extra = Array.isArray(newsJson) ? newsJson : (newsJson.items || newsJson.news || newsJson.events || []);
-            extra.map(normalizeEvent).filter(Boolean).forEach((ev) => {
+            const { rawEvents: extraEvents } = collectArraysFromPayload(newsJson);
+            extraEvents.map(normalizeEvent).filter(Boolean).forEach((ev) => {
               eMap.set(`${ev.time}-${ev.title}`, ev);
             });
           }
@@ -730,7 +747,7 @@
         }
 
         applySelectedPeriod();
-        showToast(`Data Asli Dimuat: ${allCandles.length} candle H4 (${allEvents.length} rilis news)`);
+        showToast(`Data Asli Dimuat: ${allCandles.length} candle H4`);
       } catch (err) {
         clockEl.textContent = 'Gagal memuat data: ' + err.message;
         showToast('Gagal memuat data pasar: ' + err.message, true);
@@ -740,7 +757,7 @@
     function populateEventJumpDropdown() {
       const sel = document.getElementById('eventJumpSelect');
       if (!allEvents.length) {
-        sel.innerHTML = '<option value="">Tidak ada rilis pada rentang tahun ini</option>';
+        sel.innerHTML = '<option value="">Tidak ada data jadwal berita pada endpoint</option>';
         return;
       }
       sel.innerHTML = allEvents.map((ev, idx) => (
@@ -763,13 +780,18 @@
     }
 
     async function pollLiveTick() {
+      const nowSec = Math.floor(Date.now() / 1000);
+      document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
+
       try {
         const res = await fetch('/api/live-xau');
         const json = await res.json();
-        if (!json.ok || !json.price) return;
+        if (!json.ok || !json.price) {
+          document.getElementById('dataSourceBadge').textContent = '🔴 LIVE SPOT XAU/USD';
+          return;
+        }
 
         const livePrice = Number(json.price);
-        const nowSec = Math.floor(Date.now() / 1000);
         const h4Bucket = Math.floor(nowSec / 14400) * 14400;
 
         let last = allCandles[allCandles.length - 1];
@@ -793,6 +815,8 @@
         evaluateOpenPositionsOnCandle(last);
         renderReplayState();
         document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
+        const spreadTxt = json.bid && json.ask ? ` (Bid ${json.bid} / Ask ${json.ask})` : '';
+        document.getElementById('simPrice').textContent = `XAUUSD: ${livePrice.toFixed(2)}${spreadTxt}`;
         document.getElementById('dataSourceBadge').textContent = `🔴 ${json.source.toUpperCase()}`;
       } catch (_) {}
     }
@@ -813,8 +837,8 @@
       renderReplayState();
       chart.timeScale().scrollToRealTime();
       pollLiveTick();
-      liveTimer = setInterval(pollLiveTick, 5000);
-      showToast('Mode Live Real-Time XAU/USD aktif (update tiap 5 detik)');
+      liveTimer = setInterval(pollLiveTick, 4000);
+      showToast('Mode Live Real-Time XAU/USD aktif (update tiap 4 detik)');
     }
 
     function stopLiveMode() {
@@ -902,7 +926,7 @@
         entryPrice,
         slPrice,
         tpPrice,
-        entryTime: candle.time,
+        entryTime: isLiveMode ? Math.floor(Date.now() / 1000) : candle.time,
         entryIndex: currentIndex
       };
       attachPriceLines(pos);
@@ -966,7 +990,10 @@
       }));
       candleSeries.setMarkers(markers);
 
-      if (!isLiveMode) {
+      if (isLiveMode) {
+        document.getElementById('simClock').textContent = `${formatWib(Math.floor(Date.now() / 1000))} (LIVE)`;
+        document.getElementById('dataSourceBadge').textContent = '🔴 SPOT XAU/USD LIVE';
+      } else {
         document.getElementById('simClock').textContent = formatWib(currentCandle.time);
         document.getElementById('dataSourceBadge').textContent = getMarketSessionWib(currentCandle.time);
       }
@@ -1014,7 +1041,7 @@
             const id = Number(btn.dataset.closeId);
             const pos = openPositions.find((p) => p.id === id);
             if (pos) {
-              closePosition(pos, currentCandle.close, currentCandle.time, 'MANUAL', true);
+              closePosition(pos, currentCandle.close, isLiveMode ? Math.floor(Date.now() / 1000) : currentCandle.time, 'MANUAL', true);
               renderReplayState();
             }
           };
