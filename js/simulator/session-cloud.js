@@ -755,32 +755,32 @@
 })();
 
 
-// === PERIOD RANGE PERSISTENCE LOCK V2 (PER-SESSION + ANTI-OVERWRITE) ===
+// === CUSTOM CALENDAR RANGE PERSISTENCE LOCK V3 (PER-SESSION) ===
 (function () {
-  const LOCK_STORAGE_KEY = 'xau_session_period_lock_v1';
-  let isEnforcingPeriod = false;
-  let lastUserPeriodInteractTs = 0;
+  const LOCK_KEY = 'xau_session_calendar_lock_v3';
+  let isAutoApplyingCalendar = false;
+  let hasRestoredInitialPageLoad = false;
 
-  function readPeriodLocks() {
+  function readCalendarLocks() {
     try {
-      const raw = localStorage.getItem(LOCK_STORAGE_KEY);
-      const obj = raw ? JSON.parse(raw) : {};
-      return (obj && typeof obj === 'object') ? obj : {};
+      const raw = localStorage.getItem(LOCK_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === 'object') ? parsed : {};
     } catch (_) {
       return {};
     }
   }
 
-  function writePeriodLock(sessionId, patch) {
+  function writeCalendarLock(sessionId, data) {
     if (!sessionId) return;
     try {
-      const all = readPeriodLocks();
-      all[sessionId] = { ...(all[sessionId] || {}), ...patch, updatedAt: Date.now() };
-      localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify(all));
+      const all = readCalendarLocks();
+      all[sessionId] = { ...(all[sessionId] || {}), ...data, updatedAt: Date.now() };
+      localStorage.setItem(LOCK_KEY, JSON.stringify(all));
     } catch (_) {}
   }
 
-  function getActiveSessionInfo() {
+  function getActiveSessionState() {
     try {
       const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
       const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
@@ -792,269 +792,215 @@
     }
   }
 
-  function findPeriodControls() {
-    let periodCard = null;
-    const allEls = document.querySelectorAll('.card, section, div');
-    for (const el of allEls) {
-      const txt = el.textContent || '';
-      if (txt.includes('RENTANG PERIODE') && el.querySelector('select')) {
-        if (!periodCard || txt.length < (periodCard.textContent || '').length) {
-          periodCard = el;
-        }
-      }
-    }
-
-    let periodSelect = periodCard ? periodCard.querySelector('select') : null;
-    if (!periodSelect) {
-      const selects = document.querySelectorAll('select');
-      for (const sel of selects) {
-        for (const opt of sel.options) {
-          if (/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(opt.textContent || '') ||
-              /\d{4}-\d{2}-\d{2}/.test(opt.value || '')) {
-            periodSelect = sel;
-            periodCard = sel.closest('.card') || sel.parentElement;
-            break;
-          }
-        }
-        if (periodSelect) break;
-      }
-    }
-
-    const dateInputs = periodCard
-      ? Array.from(periodCard.querySelectorAll('input[type="date"], input[id*="date" i], input[id*="start" i], input[id*="end" i]'))
-      : [];
-
-    const applyBtn = periodCard
-      ? Array.from(periodCard.querySelectorAll('button')).find((b) => /terapkan|apply|muat|load|filter/i.test(b.textContent || ''))
-      : null;
-
-    return { periodCard, periodSelect, dateInputs, applyBtn };
+  function dmyRangeToIso(rangeText) {
+    const m = String(rangeText || '').match(/(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2})\/(\d{2})\/(\d{4})/);
+    if (!m) return null;
+    return {
+      rangeText: `${m[1]}/${m[2]}/${m[3]} - ${m[4]}/${m[5]}/${m[6]}`,
+      startIso: `${m[3]}-${m[2]}-${m[1]}`,
+      endIso: `${m[6]}-${m[5]}-${m[4]}`
+    };
   }
 
-  function captureUserPeriodSelection() {
-    if (isEnforcingPeriod) return;
-    const { periodSelect, dateInputs } = findPeriodControls();
-    if (!periodSelect || periodSelect.options.length === 0) return;
+  function isoToDmyRange(startIso, endIso) {
+    const s = String(startIso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const e = String(endIso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!s || !e) return '';
+    return `${s[3]}/${s[2]}/${s[1]} - ${e[3]}/${e[2]}/${e[1]}`;
+  }
 
-    const { activeId, list, ses } = getActiveSessionInfo();
+  // Cari tombol/kotak tampilan "01/01/2024 - 15/12/2026" di bawah RENTANG PERIODE
+  function findPeriodTriggerButton() {
+    const candidates = document.querySelectorAll('button, div[role="button"], .period-trigger, [id*="period" i], [id*="range" i]');
+    for (const el of candidates) {
+      const txt = (el.textContent || '').trim();
+      if (/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(txt) && txt.length < 60) {
+        // Pastikan bukan teks preview di dalam modal kalender yang terbuka
+        const parentText = el.parentElement ? (el.parentElement.textContent || '') : '';
+        if (!parentText.includes('Batal') && !parentText.includes('Terapkan')) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Cari modal kalender yang sedang terbuka (memiliki tombol Batal & Terapkan)
+  function findOpenCalendarModal() {
+    const btns = Array.from(document.querySelectorAll('button'));
+    const applyBtn = btns.find((b) => (b.textContent || '').trim() === 'Terapkan' && b.offsetParent !== null);
+    if (!applyBtn) return null;
+    let container = applyBtn.parentElement;
+    while (container && container !== document.body) {
+      const txt = container.textContent || '';
+      if (txt.includes('Batal') && txt.includes('Terapkan') && /\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(txt)) {
+        return { container, applyBtn };
+      }
+      container = container.parentElement;
+    }
+    return { container: document.body, applyBtn };
+  }
+
+  function persistRangeForActiveSession(rangeInfo) {
+    if (!rangeInfo || !rangeInfo.rangeText) return;
+    const { activeId, list, ses } = getActiveSessionState();
     if (!activeId) return;
 
-    const opt = periodSelect.options[periodSelect.selectedIndex];
-    const value = periodSelect.value;
-    const label = opt ? opt.textContent.trim() : '';
-    const savedInputs = dateInputs.map((inp, idx) => ({
-      idx,
-      id: inp.id || '',
-      name: inp.name || '',
-      value: inp.value || ''
-    }));
-
-    writePeriodLock(activeId, { value, label, savedInputs });
+    writeCalendarLock(activeId, rangeInfo);
 
     if (ses && Array.isArray(list)) {
-      ses.savedPeriodValue = value;
-      ses.savedPeriodLabel = label;
-      ses.savedDateInputs = savedInputs;
+      ses.appliedStartIso = rangeInfo.startIso;
+      ses.appliedEndIso = rangeInfo.endIso;
+      ses.savedRangeText = rangeInfo.rangeText;
       try {
         localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
       } catch (_) {}
     }
   }
 
-  function bindPeriodListeners() {
-    const { periodSelect, dateInputs, applyBtn } = findPeriodControls();
-    if (periodSelect && !periodSelect.__periodLockV2Bound) {
-      periodSelect.__periodLockV2Bound = true;
-
-      const markUser = () => { lastUserPeriodInteractTs = Date.now(); };
-      periodSelect.addEventListener('pointerdown', markUser, true);
-      periodSelect.addEventListener('touchstart', markUser, true);
-      periodSelect.addEventListener('keydown', markUser, true);
-
-      periodSelect.addEventListener('change', function (ev) {
-        if (isEnforcingPeriod) return;
-        if (ev.isTrusted || (Date.now() - lastUserPeriodInteractTs < 3000)) {
-          captureUserPeriodSelection();
-        }
-      });
-
-      if (window.MutationObserver) {
-        const obs = new MutationObserver(() => {
-          if (!isEnforcingPeriod) {
-            setTimeout(enforceLockedPeriod, 60);
-          }
-        });
-        obs.observe(periodSelect, { childList: true });
+  // Tangkap klik tombol "Terapkan" oleh pengguna secara manual
+  document.addEventListener('click', function (ev) {
+    if (isAutoApplyingCalendar) return;
+    const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!btn) return;
+    const label = (btn.textContent || '').trim();
+    if (label === 'Terapkan') {
+      const modal = findOpenCalendarModal();
+      const previewMatch = modal
+        ? (modal.container.textContent || '').match(/(\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4})/)
+        : null;
+      if (previewMatch) {
+        const parsed = dmyRangeToIso(previewMatch[1]);
+        if (parsed) persistRangeForActiveSession(parsed);
       }
-    }
-
-    for (const inp of dateInputs) {
-      if (!inp.__dateLockV2Bound) {
-        inp.__dateLockV2Bound = true;
-        const markUser = () => { lastUserPeriodInteractTs = Date.now(); };
-        inp.addEventListener('pointerdown', markUser, true);
-        inp.addEventListener('touchstart', markUser, true);
-        inp.addEventListener('keydown', markUser, true);
-        inp.addEventListener('change', function (ev) {
-          if (!isEnforcingPeriod && (ev.isTrusted || (Date.now() - lastUserPeriodInteractTs < 3000))) {
-            captureUserPeriodSelection();
-          }
-        });
-      }
-    }
-
-    if (applyBtn && !applyBtn.__applyLockV2Bound) {
-      applyBtn.__applyLockV2Bound = true;
-      applyBtn.addEventListener('click', function (ev) {
-        if (!isEnforcingPeriod && ev.isTrusted) {
-          captureUserPeriodSelection();
+      setTimeout(() => {
+        const trig = findPeriodTriggerButton();
+        if (trig) {
+          const parsedAfter = dmyRangeToIso(trig.textContent || '');
+          if (parsedAfter) persistRangeForActiveSession(parsedAfter);
         }
-      }, true);
+      }, 150);
     }
+  }, true);
 
-    // Pantau perpindahan sesi di dropdown sesi agar langsung memuat periode milik sesi tersebut
-    const allSelects = document.querySelectorAll('select');
-    for (const sel of allSelects) {
-      if (sel !== periodSelect && !sel.__sessionSwitchPeriodBound) {
-        const hasSessionOpts = Array.from(sel.options).some((o) => /\(\d+\s*Trade\)/i.test(o.textContent || ''));
-        if (hasSessionOpts) {
-          sel.__sessionSwitchPeriodBound = true;
-          sel.addEventListener('change', () => {
-            setTimeout(enforceLockedPeriod, 150);
-            setTimeout(enforceLockedPeriod, 650);
-          });
-        }
-      }
+  function getSavedTargetForActiveSession() {
+    const { activeId, ses } = getActiveSessionState();
+    if (!activeId) return null;
+    const locks = readCalendarLocks();
+    const lock = locks[activeId];
+    if (lock && lock.rangeText && lock.startIso && lock.endIso) {
+      return lock;
     }
-  }
-
-  function isoToDmy(isoStr) {
-    const m = String(isoStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-    return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
-  }
-
-  function enforceLockedPeriod() {
-    bindPeriodListeners();
-    if (isEnforcingPeriod) return;
-    // Jangan ganggu jika pengguna baru saja memilih tanggal secara manual
-    if (Date.now() - lastUserPeriodInteractTs < 2000) return;
-
-    const { periodSelect, dateInputs, applyBtn } = findPeriodControls();
-    if (!periodSelect || periodSelect.options.length === 0) return;
-
-    const { activeId, ses } = getActiveSessionInfo();
-    if (!activeId) return;
-
-    const locks = readPeriodLocks();
-    const lock = locks[activeId] || null;
-
-    const targetValue = (lock && lock.value) || (ses && ses.savedPeriodValue) || '';
-    const targetLabel = (lock && lock.label) || (ses && ses.savedPeriodLabel) || '';
-    const savedInputs = (lock && Array.isArray(lock.savedInputs))
-      ? lock.savedInputs
-      : ((ses && Array.isArray(ses.savedDateInputs)) ? ses.savedDateInputs : []);
-
-    const opts = Array.from(periodSelect.options);
-    let targetIdx = -1;
-
-    if (targetValue) {
-      targetIdx = opts.findIndex((o) => o.value === targetValue);
+    if (ses && ses.savedRangeText) {
+      const parsed = dmyRangeToIso(ses.savedRangeText);
+      if (parsed) return parsed;
     }
-    if (targetIdx === -1 && targetLabel) {
-      targetIdx = opts.findIndex((o) => o.textContent.trim() === targetLabel);
+    if (ses && ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2020-01-01') {
+      const rt = isoToDmyRange(ses.appliedStartIso, ses.appliedEndIso);
+      if (rt) return { rangeText: rt, startIso: ses.appliedStartIso, endIso: ses.appliedEndIso };
     }
-    if (targetIdx === -1 && ses && ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2020-01-01') {
-      const startDmy = isoToDmy(ses.appliedStartIso);
-      const endDmy = isoToDmy(ses.appliedEndIso);
-      targetIdx = opts.findIndex((o) => {
-        const hay = `${o.value} ${o.textContent}`;
-        return (hay.includes(ses.appliedStartIso) && hay.includes(ses.appliedEndIso)) ||
-               (startDmy && endDmy && hay.includes(startDmy) && hay.includes(endDmy));
-      });
-    }
-    if (targetIdx === -1 && ses && ses.name) {
-      const yrMatch = String(ses.name).match(/\b(20\d{2})\b/);
+    if (ses && ses.name) {
+      const yrMatch = String(ses.name).match(/\b(202[0-6])\b/);
       if (yrMatch) {
         const yr = yrMatch[1];
-        targetIdx = opts.findIndex((o) => `${o.value} ${o.textContent}`.includes(yr));
+        return { rangeText: `01/01/${yr} - 31/12/${yr}`, startIso: `${yr}-01-01`, endIso: `${yr}-12-31` };
       }
     }
+    return null;
+  }
 
-    let needsSelectUpdate = (targetIdx !== -1 && periodSelect.selectedIndex !== targetIdx);
-    let needsInputUpdate = false;
-    if (savedInputs.length > 0 && dateInputs.length > 0) {
-      for (let i = 0; i < savedInputs.length; i++) {
-        const sv = savedInputs[i];
-        const targetInp = (sv.id && document.getElementById(sv.id)) || dateInputs[sv.idx];
-        if (targetInp && sv.value && targetInp.value !== sv.value) {
-          needsInputUpdate = true;
-          break;
-        }
-      }
+  function applySavedCalendarRange(forceRun) {
+    if (isAutoApplyingCalendar) return;
+    const target = getSavedTargetForActiveSession();
+    if (!target) return;
+
+    const triggerBtn = findPeriodTriggerButton();
+    if (!triggerBtn) return;
+
+    const currentText = (triggerBtn.textContent || '').trim();
+    if (!forceRun && currentText.includes(target.rangeText)) {
+      hasRestoredInitialPageLoad = true;
+      return;
     }
 
-    if (!needsSelectUpdate && !needsInputUpdate) return;
+    // Jika modal kalender sedang dibuka pengguna secara manual, jangan ganggu
+    if (findOpenCalendarModal()) return;
 
-    isEnforcingPeriod = true;
+    isAutoApplyingCalendar = true;
     try {
-      if (needsSelectUpdate) {
-        periodSelect.selectedIndex = targetIdx;
-        periodSelect.value = opts[targetIdx].value;
-        periodSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      // 1. Buka modal kalender
+      triggerBtn.click();
 
-      if (savedInputs.length > 0) {
+      setTimeout(() => {
+        const modal = findOpenCalendarModal();
+        if (!modal) {
+          isAutoApplyingCalendar = false;
+          return;
+        }
+
+        const allModalBtns = Array.from(modal.container.querySelectorAll('button'));
+
+        // Cek apakah target adalah preset tahun penuh (01/01/YYYY - 31/12/YYYY) atau Semua (2020-2026)
+        const fullYearMatch = target.rangeText.match(/^01\/01\/(202[0-6])\s*-\s*31\/12\/\1$/);
+        if (target.rangeText === '01/01/2020 - 31/12/2026') {
+          const allPreset = allModalBtns.find((b) => /Semua\s*\(2020-2026\)/i.test(b.textContent || ''));
+          if (allPreset) allPreset.click();
+        } else if (fullYearMatch) {
+          const yrStr = fullYearMatch[1];
+          const yrBtn = allModalBtns.find((b) => (b.textContent || '').trim() === yrStr);
+          if (yrBtn) yrBtn.click();
+        } else {
+          // Untuk tanggal kustom bulan/hari tertentu: pilih tahun awal dulu sebagai basis
+          const startYr = target.startIso.slice(0, 4);
+          const yrBtn = allModalBtns.find((b) => (b.textContent || '').trim() === startYr);
+          if (yrBtn) yrBtn.click();
+        }
+
         setTimeout(() => {
-          const refreshed = findPeriodControls();
-          let changedAnyInput = false;
-          for (let i = 0; i < savedInputs.length; i++) {
-            const sv = savedInputs[i];
-            const targetInp = (sv.id && document.getElementById(sv.id)) || refreshed.dateInputs[sv.idx];
-            if (targetInp && sv.value && targetInp.value !== sv.value) {
-              targetInp.value = sv.value;
-              targetInp.dispatchEvent(new Event('input', { bubbles: true }));
-              targetInp.dispatchEvent(new Event('change', { bubbles: true }));
-              changedAnyInput = true;
-            }
+          const modal2 = findOpenCalendarModal();
+          if (modal2 && modal2.applyBtn) {
+            modal2.applyBtn.click();
+            hasRestoredInitialPageLoad = true;
           }
-          if (changedAnyInput && refreshed.applyBtn) {
-            refreshed.applyBtn.click();
-          }
+          setTimeout(() => { isAutoApplyingCalendar = false; }, 350);
         }, 80);
-      }
-    } finally {
-      setTimeout(() => { isEnforcingPeriod = false; }, 300);
+      }, 60);
+    } catch (_) {
+      isAutoApplyingCalendar = false;
     }
   }
 
-  // Cegah reset setelah fetch selesai memuat data harga/sesi
-  if (typeof window.fetch === 'function' && !window.fetch.__periodGuardHooked) {
-    const origFetch = window.fetch.bind(window);
-    window.fetch = async function (input, init) {
-      const res = await origFetch(input, init);
-      try {
-        const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-        if (/\/api\/(backtest-prices|history|replay-sessions)/i.test(url)) {
-          setTimeout(enforceLockedPeriod, 120);
-          setTimeout(enforceLockedPeriod, 450);
-        }
-      } catch (_) {}
-      return res;
-    };
-    window.fetch.__periodGuardHooked = true;
+  // Pantau perubahan pilihan sesi di dropdown atas agar otomatis memuat kalender milik sesi tersebut
+  function bindSessionDropdownWatcher() {
+    const selects = document.querySelectorAll('select');
+    for (const sel of selects) {
+      if (sel.__calSessionWatcher) continue;
+      const isSessionSel = Array.from(sel.options).some((o) => /\(\d+\s*Trade\)/i.test(o.textContent || ''));
+      if (isSessionSel) {
+        sel.__calSessionWatcher = true;
+        sel.addEventListener('change', () => {
+          setTimeout(() => applySavedCalendarRange(true), 250);
+        });
+      }
+    }
+  }
+
+  function bootCalendarPersistence() {
+    bindSessionDropdownWatcher();
+    applySavedCalendarRange(false);
+    setTimeout(() => {
+      bindSessionDropdownWatcher();
+      if (!hasRestoredInitialPageLoad) applySavedCalendarRange(false);
+    }, 900);
+    setTimeout(() => {
+      bindSessionDropdownWatcher();
+      applySavedCalendarRange(false);
+    }, 2200);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      enforceLockedPeriod();
-      setTimeout(enforceLockedPeriod, 350);
-      setTimeout(enforceLockedPeriod, 1100);
-      setTimeout(enforceLockedPeriod, 2400);
-    });
+    document.addEventListener('DOMContentLoaded', () => setTimeout(bootCalendarPersistence, 450));
   } else {
-    enforceLockedPeriod();
-    setTimeout(enforceLockedPeriod, 350);
-    setTimeout(enforceLockedPeriod, 1100);
-    setTimeout(enforceLockedPeriod, 2400);
+    setTimeout(bootCalendarPersistence, 450);
   }
 })();
