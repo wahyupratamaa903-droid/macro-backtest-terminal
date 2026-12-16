@@ -1,49 +1,3 @@
-
-// === STATIC XAUUSD H4 2010-2019 ARCHIVE LOADER ===
-import fs from 'node:fs';
-import path from 'node:path';
-
-let __cached2010To2019 = null;
-function loadArchive2010To2019() {
-  if (__cached2010To2019) return __cached2010To2019;
-  try {
-    const p = path.join(process.cwd(), 'data', 'xauusd-h4-2010-2019.json');
-    if (fs.existsSync(p)) {
-      const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
-      if (Array.isArray(raw)) {
-        __cached2010To2019 = raw.map((r) => ({
-          time: Number(r[0]),
-          open: Number(r[1]),
-          high: Number(r[2]),
-          low: Number(r[3]),
-          close: Number(r[4])
-        }));
-        return __cached2010To2019;
-      }
-    }
-  } catch (_) {}
-  return [];
-}
-
-function mergeWithArchive2010To2019(liveCandles, startSec, endSec) {
-  const archive = loadArchive2010To2019();
-  const sBound = Number.isFinite(startSec) ? startSec : 1262304000;
-  const eBound = Number.isFinite(endSec) ? endSec : 1893456000;
-  const map = new Map();
-  for (let i = 0; i < archive.length; i++) {
-    const c = archive[i];
-    if (c.time >= sBound && c.time <= eBound) map.set(c.time, c);
-  }
-  if (Array.isArray(liveCandles)) {
-    for (let i = 0; i < liveCandles.length; i++) {
-      const c = liveCandles[i];
-      const t = Number(c.time);
-      if (t >= sBound && t <= eBound) map.set(t, c);
-    }
-  }
-  return Array.from(map.values()).sort((a, b) => a.time - b.time);
-}
-
 const FOUR_HOURS_MS = 4 * 3600 * 1000;
 const ONE_HOUR_MS = 3600 * 1000;
 
@@ -108,7 +62,7 @@ async function fetchDukascopyChunk(chunkStartMs, chunkEndMs) {
         feed: 'Dukascopy Spot XAU/USD H4'
       });
     }
-    return mergeWithArchive2010To2019(bars, typeof startSec !== "undefined" ? startSec : undefined, typeof endSec !== "undefined" ? endSec : undefined);
+    return bars;
   } catch (_) {
     return [];
   }
