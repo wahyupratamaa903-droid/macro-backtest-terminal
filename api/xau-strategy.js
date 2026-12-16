@@ -1,3 +1,4 @@
+import { applyAutoBreakEvenToSimulation } from './_lib/strategy-engine.js';
 
 import { XAU_H4_2010_2019 } from './_lib/xau-archive-2010-2019.js';
 

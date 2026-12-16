@@ -135,14 +135,14 @@
     <div class="topbar">
       <div>
         <h1>XAUUSD Pure Macro News & H4 Pullback Terminal</h1>
-        <p>Timeframe H4 Penuh (2015–2026) • Konfirmasi 2-Tahap (Impuls Searah News + Close Pullback) • Pantangan 2/3 Bulanan</p>
+        <p>Timeframe H4 Penuh (2010–2026) • Konfirmasi 2-Tahap (Impuls Searah News + Close Pullback) • Pantangan 2/3 Bulanan</p>
       </div>
       <a href="/index.html" class="nav-btn">&larr; Arsip Berita Utama</a>
     </div>
 
     <div class="controls">
       <div class="field">
-        <label>Tahun Mulai (2015–2026)</label>
+        <label>Tahun Mulai (2010–2026)</label>
         <select id="startYear">
           <option value="2015">2015</option>
           <option value="2016">2016</option>
@@ -159,7 +159,7 @@
         </select>
       </div>
       <div class="field">
-        <label>Tahun Akhir (2015–2026)</label>
+        <label>Tahun Akhir (2010–2026)</label>
         <select id="endYear">
           <option value="2015">2015</option>
           <option value="2016">2016</option>
@@ -299,5 +299,730 @@
 
   <script src="/js/modules/xau-strategy-dashboard.js"></script>
   <script type="module" src="./js/modules/workspace-tools.js"></script>
+
+<!-- === AUTOMATED BACKTEST STUDIO (CHART H4 + AUTO BE 1:1 + NEXT NEWS + RISK/POSITION + JOURNAL) === -->
+<section id="auto-backtest-studio" style="max-width:1120px;margin:18px auto 36px;padding:0 12px;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;">
+  <!-- Panel Tambahan: Auto BE 1:1 & Parameter Risiko/Posisi -->
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:14px;margin-bottom:14px;box-shadow:0 8px 24px rgba(0,0,0,0.28);">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+      <div>
+        <div style="font-size:13px;font-weight:800;color:#f8fafc;letter-spacing:0.3px;">⚙️ MANAJEMEN RISIKO, POSISI & AUTO BREAK-EVEN (1:1)</div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Saat harga bergerak mencapai 1:1 (jarak profit = SL awal), Stop Loss otomatis bergeser ke titik Entry (BE).</div>
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:8px;background:#1e293b;border:1px solid #f59e0b;padding:7px 12px;border-radius:10px;cursor:pointer;user-select:none;">
+        <input id="auto-be-toggle" type="checkbox" checked style="width:16px;height:16px;accent-color:#f59e0b;cursor:pointer;" />
+        <span style="font-size:12px;font-weight:800;color:#fbbf24;">Auto BE saat 1:1</span>
+      </label>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
+      <div>
+        <label style="display:block;font-size:11px;color:#94a3b8;margin-bottom:4px;">Modal Awal (USD)</label>
+        <input id="auto-initial-balance" type="number" value="10000" min="100" step="100"
+          style="width:100%;box-sizing:border-box;background:#020617;border:1px solid #334155;border-radius:8px;padding:8px 10px;color:#f8fafc;font-size:13px;font-weight:700;" />
+      </div>
+      <div>
+        <label style="display:block;font-size:11px;color:#94a3b8;margin-bottom:4px;">Mode Ukuran Posisi</label>
+        <select id="auto-sizing-mode"
+          style="width:100%;box-sizing:border-box;background:#020617;border:1px solid #334155;border-radius:8px;padding:8px 10px;color:#f8fafc;font-size:13px;font-weight:700;">
+          <option value="risk_pct">Risk % per Trade</option>
+          <option value="fixed_lot">Fixed Lot XAUUSD</option>
+        </select>
+      </div>
+      <div>
+        <label id="auto-sizing-val-label" style="display:block;font-size:11px;color:#94a3b8;margin-bottom:4px;">Risiko per Trade (%)</label>
+        <input id="auto-sizing-val" type="number" value="1" min="0.01" step="0.1"
+          style="width:100%;box-sizing:border-box;background:#020617;border:1px solid #334155;border-radius:8px;padding:8px 10px;color:#f8fafc;font-size:13px;font-weight:700;" />
+      </div>
+      <div>
+        <label style="display:block;font-size:11px;color:#94a3b8;margin-bottom:4px;">Estimasi Lot & Risiko/Trade</label>
+        <div id="auto-pos-preview"
+          style="background:#020617;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;color:#38bdf8;font-size:12px;font-weight:800;">
+          0.05 Lot • -$100 / +$200
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ringkasan Statistik Otomatis (Win / BE 1:1 / Loss / Ekuitas / Drawdown) -->
+  <div id="auto-kpi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px;">
+    <div style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px;">
+      <div style="font-size:11px;color:#94a3b8;">Total Eksekusi</div>
+      <div id="kpi-auto-total" style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:3px;">0</div>
+      <div id="kpi-auto-sub" style="font-size:11px;color:#64748b;margin-top:2px;">0W • 0 BE • 0L</div>
+    </div>
+    <div style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px;">
+      <div style="font-size:11px;color:#94a3b8;">Win Rate / Non-Loss</div>
+      <div id="kpi-auto-wr" style="font-size:20px;font-weight:800;color:#22c55e;margin-top:3px;">0.0%</div>
+      <div id="kpi-auto-nonloss" style="font-size:11px;color:#fbbf24;margin-top:2px;">Win+BE: 0.0%</div>
+    </div>
+    <div style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px;">
+      <div style="font-size:11px;color:#94a3b8;">Saldo Akhir & Net P&L</div>
+      <div id="kpi-auto-bal" style="font-size:20px;font-weight:800;color:#38bdf8;margin-top:3px;">$10,000</div>
+      <div id="kpi-auto-pnl" style="font-size:11px;color:#22c55e;margin-top:2px;">+$0 (0 pips)</div>
+    </div>
+    <div style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px;">
+      <div style="font-size:11px;color:#94a3b8;">Profit Factor & Max DD</div>
+      <div id="kpi-auto-pf" style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:3px;">0.00</div>
+      <div id="kpi-auto-dd" style="font-size:11px;color:#f87171;margin-top:2px;">Max DD: $0 (0.0%)</div>
+    </div>
+  </div>
+
+  <!-- Interactive Chart XAUUSD H4 + Kontrol Next News (Mirip Market Replay) -->
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:12px;margin-bottom:14px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+      <div>
+        <div style="font-size:13px;font-weight:800;color:#f8fafc;">📈 CHART BACKTEST OTOMATIS XAUUSD H4</div>
+        <div id="auto-active-trade-banner" style="font-size:11px;color:#fbbf24;margin-top:2px;">Klik "Jalankan Simulasi XAUUSD" atau pilih baris jurnal di bawah untuk inspeksi trade.</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        <button id="btn-auto-prev-news" type="button"
+          style="background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">
+          ◀ Prev News
+        </button>
+        <button id="btn-auto-next-news" type="button"
+          style="background:#0284c7;border:1px solid #38bdf8;color:#fff;padding:7px 11px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;">
+          ⚡ Next News
+        </button>
+        <button id="btn-auto-step-replay" type="button"
+          style="background:#f59e0b;border:1px solid #fbbf24;color:#0f172a;padding:7px 11px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;">
+          ▶ Step Candle (+1)
+        </button>
+        <button id="btn-auto-fit-all" type="button"
+          style="background:#1e293b;border:1px solid #334155;color:#94a3b8;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">
+          Reset Zoom
+        </button>
+      </div>
+    </div>
+
+    <!-- Detail Posisi Aktif yang Sedang Disorot -->
+    <div id="auto-trade-inspector" style="display:none;background:#020617;border:1px solid #1e293b;border-radius:10px;padding:10px;margin-bottom:10px;font-size:12px;"></div>
+
+    <!-- Kanvas Grafik Candlestick H4 -->
+    <div id="auto-h4-chart-box" style="width:100%;height:370px;background:#020617;border:1px solid #1e293b;border-radius:10px;overflow:hidden;"></div>
+
+    <!-- Kanvas Mini Kurva Ekuitas -->
+    <div style="margin-top:10px;">
+      <div style="font-size:11px;font-weight:700;color:#94a3b8;margin-bottom:4px;">📊 KURVA EKUITAS AKUN (USD)</div>
+      <div id="auto-equity-chart-box" style="width:100%;height:130px;background:#020617;border:1px solid #1e293b;border-radius:10px;overflow:hidden;"></div>
+    </div>
+  </div>
+
+  <!-- Jurnal Transaksi Tertutup Otomatis -->
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:12px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+      <div>
+        <div style="font-size:13px;font-weight:800;color:#f8fafc;">📒 JURNAL TRANSAKSI TERTUTUP (OTOMATIS)</div>
+        <div style="font-size:11px;color:#94a3b8;">Klik salah satu transaksi untuk melihat posisi Entry, SL → BE (1:1), TP, dan titik Exit di grafik.</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+        <select id="auto-journal-filter-outcome"
+          style="background:#020617;border:1px solid #334155;color:#e2e8f0;border-radius:8px;padding:6px 9px;font-size:12px;font-weight:700;">
+          <option value="ALL">Semua Hasil</option>
+          <option value="WIN">WIN (+TP)</option>
+          <option value="BE">BE (1:1 → Entry)</option>
+          <option value="LOSS">LOSS (-SL)</option>
+        </select>
+        <select id="auto-journal-filter-news"
+          style="background:#020617;border:1px solid #334155;color:#e2e8f0;border-radius:8px;padding:6px 9px;font-size:12px;font-weight:700;">
+          <option value="ALL">Semua News</option>
+          <option value="NFP">NFP</option>
+          <option value="CPI">CPI</option>
+          <option value="FOMC">FOMC / Suku Bunga</option>
+        </select>
+        <button id="btn-auto-export-csv" type="button"
+          style="background:#16a34a;border:1px solid #22c55e;color:#fff;padding:6px 11px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;">
+          ⬇ Export CSV Lengkap
+        </button>
+      </div>
+    </div>
+
+    <div style="overflow-x:auto;max-height:420px;border:1px solid #1e293b;border-radius:10px;">
+      <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left;white-space:nowrap;">
+        <thead style="background:#020617;color:#94a3b8;position:sticky;top:0;z-index:2;">
+          <tr>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">#</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Waktu News (WIB)</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Katalis</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Arah</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Entry</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">SL Awal → SL Akhir</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">TP (1:2)</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Exit</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Status</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Pips</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Net P&L ($)</th>
+            <th style="padding:9px 10px;border-bottom:1px solid #1e293b;">Ekuitas ($)</th>
+          </tr>
+        </thead>
+        <tbody id="auto-journal-tbody" style="background:#0f172a;">
+          <tr>
+            <td colspan="12" style="padding:18px;text-align:center;color:#64748b;">Menunggu hasil simulasi...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<script>
+(function () {
+  // 1. Perluas semua dropdown tahun di halaman otomatis menjadi 2010 - 2026
+  function expandYearDropdowns2010To2026() {
+    const selects = Array.from(document.querySelectorAll('select'));
+    selects.forEach((sel) => {
+      if (sel.id && sel.id.startsWith('auto-')) return;
+      const vals = Array.from(sel.options).map((o) => String(o.value).trim());
+      const isYearSel = vals.some((v) => /^20(1\d|2\d)$/.test(v));
+      if (!isYearSel) return;
+      if (vals.includes('2010') && vals.includes('2026')) return;
+
+      const prev = sel.value;
+      sel.innerHTML = '';
+      for (let y = 2010; y <= 2026; y++) {
+        const opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = String(y);
+        sel.appendChild(opt);
+      }
+      if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
+        sel.value = prev;
+      }
+    });
+  }
+  expandYearDropdowns2010To2026();
+  setTimeout(expandYearDropdowns2010To2026, 300);
+
+  // 2. State Studio Backtest Otomatis
+  const state = {
+    rawPayload: null,
+    candles: [],
+    trades: [],
+    activeTradeIdx: -1,
+    stepCursorIdx: -1,
+    chart: null,
+    candleSeries: null,
+    equityChart: null,
+    equitySeries: null,
+    priceLines: []
+  };
+
+  function fmtWib(sec) {
+    if (!sec || !Number.isFinite(Number(sec))) return '-';
+    const d = new Date((Number(sec) + 7 * 3600) * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} WIB`;
+  }
+
+  function getRiskInputs() {
+    const autoBeEl = document.getElementById('auto-be-toggle');
+    const balEl = document.getElementById('auto-initial-balance');
+    const modeEl = document.getElementById('auto-sizing-mode');
+    const valEl = document.getElementById('auto-sizing-val');
+
+    // Cari input SL dan TP bawaan form atas
+    const numInputs = Array.from(document.querySelectorAll('input[type="number"]')).filter((el) => !el.id.startsWith('auto-'));
+    let tpPips = 400;
+    let slPips = 200;
+    numInputs.forEach((inp) => {
+      const lbl = (inp.previousElementSibling?.textContent || inp.parentElement?.textContent || '').toLowerCase();
+      const v = Number(inp.value);
+      if (v > 0) {
+        if (lbl.includes('take profit') || lbl.includes('tp')) tpPips = v;
+        else if (lbl.includes('stop loss') || lbl.includes('sl')) slPips = v;
+      }
+    });
+
+    const autoBe = autoBeEl ? autoBeEl.checked : true;
+    const initialBalance = Math.max(100, Number(balEl?.value || 10000));
+    const sizingMode = modeEl?.value || 'risk_pct';
+    const sizingVal = Math.max(0.01, Number(valEl?.value || 1));
+
+    // XAUUSD: 1.00 lot = $10 per pip ($0.10 per 0.01 lot)
+    let lotSize = 0.01;
+    if (sizingMode === 'risk_pct') {
+      const riskUsd = initialBalance * (sizingVal / 100);
+      lotSize = Math.max(0.01, Number((riskUsd / (slPips * 10)).toFixed(2)));
+    } else {
+      lotSize = Math.max(0.01, Number(sizingVal.toFixed(2)));
+    }
+    const usdPerPip = lotSize * 10;
+
+    const previewEl = document.getElementById('auto-pos-preview');
+    if (previewEl) {
+      const riskDollars = Math.round(slPips * usdPerPip);
+      const rewardDollars = Math.round(tpPips * usdPerPip);
+      previewEl.textContent = `${lotSize.toFixed(2)} Lot • -$${riskDollars} / +$${rewardDollars}`;
+    }
+
+    return { autoBe, initialBalance, sizingMode, sizingVal, lotSize, usdPerPip, slPips, tpPips };
+  }
+
+  // Update label & preview risiko saat user ubah input
+  ['auto-be-toggle', 'auto-initial-balance', 'auto-sizing-mode', 'auto-sizing-val'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('change', () => {
+      const lbl = document.getElementById('auto-sizing-val-label');
+      const mode = document.getElementById('auto-sizing-mode')?.value;
+      if (lbl) lbl.textContent = mode === 'fixed_lot' ? 'Ukuran Lot (XAUUSD)' : 'Risiko per Trade (%)';
+      getRiskInputs();
+      if (state.rawPayload) {
+        if (id === 'auto-be-toggle') {
+          // Klik ulang tombol Jalankan Simulasi agar backend hitung ulang dengan autoBe baru
+          const runBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+            /Jalankan Simulasi/i.test(b.textContent || '')
+          );
+          if (runBtn) runBtn.click();
+        } else {
+          renderAllFromPayload(state.rawPayload);
+        }
+      }
+    });
+  });
+  getRiskInputs();
+
+  // 3. Intercept fetch ke /api/xau-strategy agar selalu mengirim parameter autoBe & menangkap hasil lengkap
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    let urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    if (urlStr.includes('/api/xau-strategy')) {
+      const { autoBe } = getRiskInputs();
+      const u = new URL(urlStr, window.location.origin);
+      u.searchParams.set('autoBe', autoBe ? '1' : '0');
+      urlStr = u.pathname + u.search;
+      input = typeof input === 'string' ? urlStr : new Request(urlStr, input);
+    }
+    const resp = await origFetch(input, init);
+    if (urlStr.includes('/api/xau-strategy')) {
+      try {
+        const cloned = resp.clone();
+        const data = await cloned.json();
+        state.rawPayload = data;
+        setTimeout(() => renderAllFromPayload(data), 30);
+      } catch (_) {}
+    }
+    return resp;
+  };
+
+  function ensureChartsInitialized() {
+    if (!window.LightweightCharts) return false;
+    const chartBox = document.getElementById('auto-h4-chart-box');
+    const eqBox = document.getElementById('auto-equity-chart-box');
+    if (!chartBox || !eqBox) return false;
+
+    if (!state.chart) {
+      state.chart = LightweightCharts.createChart(chartBox, {
+        width: chartBox.clientWidth || 360,
+        height: 370,
+        layout: { background: { color: '#020617' }, textColor: '#cbd5e1' },
+        grid: { vertLines: { color: '#0f172a' }, horzLines: { color: '#0f172a' } },
+        timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#1e293b' },
+        rightPriceScale: { borderColor: '#1e293b' },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
+      });
+      state.candleSeries = state.chart.addCandlestickSeries({
+        upColor: '#22c55e',
+        downColor: '#ef4444',
+        borderVisible: false,
+        wickUpColor: '#22c55e',
+        wickDownColor: '#ef4444'
+      });
+    }
+
+    if (!state.equityChart) {
+      state.equityChart = LightweightCharts.createChart(eqBox, {
+        width: eqBox.clientWidth || 360,
+        height: 130,
+        layout: { background: { color: '#020617' }, textColor: '#94a3b8' },
+        grid: { vertLines: { color: '#0f172a' }, horzLines: { color: '#0f172a' } },
+        timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#1e293b' },
+        rightPriceScale: { borderColor: '#1e293b' }
+      });
+      state.equitySeries = state.equityChart.addAreaSeries({
+        lineColor: '#38bdf8',
+        topColor: 'rgba(56, 189, 248, 0.35)',
+        bottomColor: 'rgba(56, 189, 248, 0.02)',
+        lineWidth: 2
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      if (state.chart && chartBox.clientWidth > 0) state.chart.applyOptions({ width: chartBox.clientWidth });
+      if (state.equityChart && eqBox.clientWidth > 0) state.equityChart.applyOptions({ width: eqBox.clientWidth });
+    });
+    return true;
+  }
+
+  function clearTradePriceLines() {
+    if (!state.candleSeries) return;
+    state.priceLines.forEach((pl) => {
+      try { state.candleSeries.removePriceLine(pl); } catch (_) {}
+    });
+    state.priceLines = [];
+  }
+
+  function focusTradeOnChart(idx, visibleLimitTime = null) {
+    if (!state.trades.length || idx < 0 || idx >= state.trades.length) return;
+    state.activeTradeIdx = idx;
+    const tr = state.trades[idx];
+
+    if (ensureChartsInitialized() && state.candles.length > 0) {
+      const subset = visibleLimitTime
+        ? state.candles.filter((c) => c.time <= visibleLimitTime)
+        : state.candles;
+      state.candleSeries.setData(subset);
+
+      clearTradePriceLines();
+      if (tr.entryPrice > 0) {
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: tr.entryPrice,
+          color: '#38bdf8',
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `ENTRY ${tr.side}`
+        }));
+      }
+      if (tr.tpPrice > 0) {
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: tr.tpPrice,
+          color: '#22c55e',
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: 'TP (1:2)'
+        }));
+      }
+      if (tr.origSlPrice > 0 && tr.beTriggered) {
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: tr.origSlPrice,
+          color: '#64748b',
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: false,
+          title: 'SL Awal'
+        }));
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: tr.entryPrice,
+          color: '#f59e0b',
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: 'SL → BE (1:1)'
+        }));
+      } else if (tr.slPrice > 0) {
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: tr.slPrice,
+          color: '#ef4444',
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: 'SL'
+        }));
+      }
+
+      // Fokus rentang zoom chart di sekitar trade aktif (-35 candle sebelum entry s/d +25 candle setelah exit)
+      const centerStart = (tr.entryTime || tr.newsTime || subset[0].time) - (35 * 4 * 3600);
+      const centerEnd = (visibleLimitTime || tr.exitTime || tr.entryTime || subset[subset.length - 1].time) + (25 * 4 * 3600);
+      try {
+        state.chart.timeScale().setVisibleRange({ from: centerStart, to: centerEnd });
+      } catch (_) {}
+    }
+
+    // Perbarui banner & kartu inspeksi posisi aktif
+    const banner = document.getElementById('auto-active-trade-banner');
+    const inspector = document.getElementById('auto-trade-inspector');
+    const badgeColor = tr.outcome === 'WIN' ? '#22c55e' : (tr.outcome === 'BE' ? '#f59e0b' : '#ef4444');
+    const labelHasil = tr.outcome === 'WIN' ? `WIN (+${tr.pips} pips)` : (tr.outcome === 'BE' ? 'BE 1:1 (0 pips)' : `LOSS (${tr.pips} pips)`);
+
+    if (banner) {
+      banner.innerHTML = `Trade <b>#${tr.no} / ${state.trades.length}</b> • <b>${tr.indicator || 'NEWS'}</b> (${fmtWib(tr.newsTime || tr.entryTime)}) • <span style="color:${badgeColor};font-weight:800;">${labelHasil}</span>`;
+    }
+    if (inspector) {
+      inspector.style.display = 'block';
+      inspector.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;">
+          <div>
+            <span style="background:${tr.side === 'BUY' ? '#14532d' : '#7f1d1d'};color:#fff;padding:2px 7px;border-radius:5px;font-weight:800;">${tr.side}</span>
+            <strong style="margin-left:6px;color:#f8fafc;">${tr.newsTitle || tr.indicator || 'Rilis Makro USD'}</strong>
+            <span style="color:#94a3b8;margin-left:6px;">(${fmtWib(tr.newsTime || tr.entryTime)})</span>
+          </div>
+          <div style="font-weight:800;color:${badgeColor};">${labelHasil} • ${tr.pnlUsd >= 0 ? '+' : ''}$${tr.pnlUsd.toFixed(2)}</div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:7px;color:#cbd5e1;">
+          <span>Entry: <b>${tr.entryPrice.toFixed(2)}</b></span>
+          <span>SL Awal: <b>${tr.origSlPrice.toFixed(2)}</b></span>
+          <span>SL Akhir: <b style="color:${tr.beTriggered ? '#fbbf24' : '#cbd5e1'};">${tr.slPrice.toFixed(2)}${tr.beTriggered ? ' (BE Terpicu!)' : ''}</b></span>
+          <span>TP (1:2): <b>${tr.tpPrice.toFixed(2)}</b></span>
+          <span>Exit: <b>${tr.exitPrice.toFixed(2)}</b> (${tr.durationBars || 1} bar H4)</span>
+        </div>
+      `;
+    }
+
+    // Sorot baris aktif di tabel jurnal
+    document.querySelectorAll('#auto-journal-tbody tr[data-trade-idx]').forEach((row) => {
+      row.style.background = Number(row.getAttribute('data-trade-idx')) === idx ? '#1e293b' : '#0f172a';
+    });
+  }
+
+  function renderAllFromPayload(data) {
+    if (!data || typeof data !== 'object') return;
+    const { initialBalance, usdPerPip, lotSize } = getRiskInputs();
+
+    const rawCandles = Array.isArray(data.chartCandles) ? data.chartCandles : [];
+    state.candles = rawCandles
+      .map((c) => ({
+        time: Number(c.time),
+        open: Number(c.open),
+        high: Number(c.high),
+        low: Number(c.low),
+        close: Number(c.close)
+      }))
+      .filter((c) => Number.isFinite(c.time) && Number.isFinite(c.open))
+      .sort((a, b) => a.time - b.time);
+
+    const rawTrades = Array.isArray(data.trades) ? data.trades : [];
+    let runningBalance = initialBalance;
+    let peakBalance = initialBalance;
+    let maxDdUsd = 0;
+    let maxDdPct = 0;
+    let grossProfitUsd = 0;
+    let grossLossUsd = 0;
+
+    const eqPoints = [];
+    if (state.candles.length > 0) {
+      eqPoints.push({ time: state.candles[0].time, value: initialBalance });
+    }
+
+    state.trades = rawTrades.map((t, i) => {
+      const pips = Number(t.pips || 0);
+      const pnlUsd = Number((pips * usdPerPip).toFixed(2));
+      runningBalance = Number((runningBalance + pnlUsd).toFixed(2));
+      if (runningBalance > peakBalance) peakBalance = runningBalance;
+      const ddUsd = peakBalance - runningBalance;
+      const ddPct = peakBalance > 0 ? (ddUsd / peakBalance) * 100 : 0;
+      if (ddUsd > maxDdUsd) maxDdUsd = ddUsd;
+      if (ddPct > maxDdPct) maxDdPct = ddPct;
+
+      if (pnlUsd > 0) grossProfitUsd += pnlUsd;
+      else if (pnlUsd < 0) grossLossUsd += Math.abs(pnlUsd);
+
+      const exitT = Number(t.exitTime || t.entryTime || t.newsTime || 0);
+      if (exitT > 0) {
+        eqPoints.push({ time: exitT, value: runningBalance });
+      }
+
+      return Object.assign({}, t, {
+        no: i + 1,
+        lotSize,
+        pnlUsd,
+        balanceAfter: runningBalance
+      });
+    });
+
+    const wins = state.trades.filter((t) => t.outcome === 'WIN').length;
+    const beCount = state.trades.filter((t) => t.outcome === 'BE').length;
+    const losses = state.trades.filter((t) => t.outcome === 'LOSS').length;
+    const total = state.trades.length;
+    const netPips = state.trades.reduce((acc, t) => acc + Number(t.pips || 0), 0);
+    const netUsd = Number((runningBalance - initialBalance).toFixed(2));
+    const wr = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
+    const nonLoss = total > 0 ? (((wins + beCount) / total) * 100).toFixed(1) : '0.0';
+    const pf = grossLossUsd > 0 ? (grossProfitUsd / grossLossUsd).toFixed(2) : (grossProfitUsd > 0 ? '∞' : '0.00');
+
+    // Update KPI Cards
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('kpi-auto-total', String(total));
+    setTxt('kpi-auto-sub', `${wins}W • ${beCount} BE (1:1) • ${losses}L`);
+    setTxt('kpi-auto-wr', `${wr}%`);
+    setTxt('kpi-auto-nonloss', `Win + BE: ${nonLoss}%`);
+    setTxt('kpi-auto-bal', `$${runningBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+    const pnlEl = document.getElementById('kpi-auto-pnl');
+    if (pnlEl) {
+      pnlEl.textContent = `${netUsd >= 0 ? '+' : ''}$${netUsd.toFixed(2)} (${netPips >= 0 ? '+' : ''}${netPips} pips)`;
+      pnlEl.style.color = netUsd >= 0 ? '#22c55e' : '#ef4444';
+    }
+    setTxt('kpi-auto-pf', String(pf));
+    setTxt('kpi-auto-dd', `Max DD: $${maxDdUsd.toFixed(2)} (${maxDdPct.toFixed(1)}%)`);
+
+    // Render Chart Candlestick H4 + Markers Entry/Exit Otomatis
+    if (ensureChartsInitialized() && state.candles.length > 0) {
+      state.candleSeries.setData(state.candles);
+
+      const markers = [];
+      state.trades.forEach((tr) => {
+        if (tr.entryTime > 0) {
+          markers.push({
+            time: tr.entryTime,
+            position: tr.side === 'BUY' ? 'belowBar' : 'aboveBar',
+            color: tr.side === 'BUY' ? '#22c55e' : '#ef4444',
+            shape: tr.side === 'BUY' ? 'arrowUp' : 'arrowDown',
+            text: `#${tr.no} ${tr.side}`
+          });
+        }
+        if (tr.exitTime > 0) {
+          markers.push({
+            time: tr.exitTime,
+            position: tr.side === 'BUY' ? 'aboveBar' : 'belowBar',
+            color: tr.outcome === 'WIN' ? '#22c55e' : (tr.outcome === 'BE' ? '#f59e0b' : '#ef4444'),
+            shape: 'circle',
+            text: tr.outcome === 'BE' ? 'BE 1:1' : tr.outcome
+          });
+        }
+      });
+      markers.sort((a, b) => a.time - b.time);
+      state.candleSeries.setMarkers(markers);
+
+      // Render Equity Curve
+      const dedupEq = [];
+      const seenT = new Set();
+      eqPoints.sort((a, b) => a.time - b.time).forEach((pt) => {
+        if (seenT.has(pt.time)) {
+          dedupEq[dedupEq.length - 1].value = pt.value;
+        } else {
+          seenT.add(pt.time);
+          dedupEq.push(pt);
+        }
+      });
+      if (dedupEq.length > 0) {
+        state.equitySeries.setData(dedupEq);
+        state.equityChart.timeScale().fitContent();
+      }
+    }
+
+    renderJournalTable();
+
+    if (state.trades.length > 0) {
+      focusTradeOnChart(0);
+    }
+  }
+
+  function renderJournalTable() {
+    const tbody = document.getElementById('auto-journal-tbody');
+    if (!tbody) return;
+    const fOut = document.getElementById('auto-journal-filter-outcome')?.value || 'ALL';
+    const fNews = document.getElementById('auto-journal-filter-news')?.value || 'ALL';
+
+    const filtered = state.trades.filter((tr) => {
+      if (fOut !== 'ALL' && tr.outcome !== fOut) return false;
+      if (fNews !== 'ALL') {
+        const ind = String(tr.indicator || tr.newsTitle || '').toUpperCase();
+        if (fNews === 'FOMC' && !ind.includes('FOMC') && !ind.includes('RATE') && !ind.includes('SUKU BUNGA')) return false;
+        if (fNews !== 'FOMC' && !ind.includes(fNews)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="12" style="padding:16px;text-align:center;color:#64748b;">Tidak ada transaksi yang cocok dengan filter.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((tr) => {
+      const idx = tr.no - 1;
+      const badgeBg = tr.outcome === 'WIN' ? '#14532d' : (tr.outcome === 'BE' ? '#78350f' : '#7f1d1d');
+      const badgeTxt = tr.outcome === 'WIN' ? '#4ade80' : (tr.outcome === 'BE' ? '#fbbf24' : '#f87171');
+      const statusLabel = tr.outcome === 'BE' ? 'BE (1:1)' : tr.outcome;
+      const slDisplay = tr.beTriggered
+        ? `${tr.origSlPrice.toFixed(2)} → <b style="color:#fbbf24;">${tr.slPrice.toFixed(2)} (BE)</b>`
+        : tr.slPrice.toFixed(2);
+
+      return `
+        <tr data-trade-idx="${idx}" style="border-bottom:1px solid #1e293b;cursor:pointer;">
+          <td style="padding:8px 10px;color:#94a3b8;font-weight:700;">${tr.no}</td>
+          <td style="padding:8px 10px;color:#e2e8f0;">${fmtWib(tr.newsTime || tr.entryTime)}</td>
+          <td style="padding:8px 10px;color:#38bdf8;font-weight:700;">${tr.indicator || 'MACRO'}</td>
+          <td style="padding:8px 10px;font-weight:800;color:${tr.side === 'BUY' ? '#22c55e' : '#ef4444'};">${tr.side}</td>
+          <td style="padding:8px 10px;">${tr.entryPrice.toFixed(2)}</td>
+          <td style="padding:8px 10px;">${slDisplay}</td>
+          <td style="padding:8px 10px;color:#94a3b8;">${tr.tpPrice.toFixed(2)}</td>
+          <td style="padding:8px 10px;">${tr.exitPrice.toFixed(2)}</td>
+          <td style="padding:8px 10px;"><span style="background:${badgeBg};color:${badgeTxt};padding:2px 7px;border-radius:5px;font-weight:800;">${statusLabel}</span></td>
+          <td style="padding:8px 10px;font-weight:800;color:${badgeTxt};">${tr.pips >= 0 ? '+' : ''}${tr.pips}</td>
+          <td style="padding:8px 10px;font-weight:800;color:${badgeTxt};">${tr.pnlUsd >= 0 ? '+' : ''}$${tr.pnlUsd.toFixed(2)}</td>
+          <td style="padding:8px 10px;font-weight:700;color:#f8fafc;">$${tr.balanceAfter.toFixed(2)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('tr[data-trade-idx]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const i = Number(row.getAttribute('data-trade-idx'));
+        state.stepCursorIdx = -1;
+        focusTradeOnChart(i);
+      });
+    });
+  }
+
+  document.getElementById('auto-journal-filter-outcome')?.addEventListener('change', renderJournalTable);
+  document.getElementById('auto-journal-filter-news')?.addEventListener('change', renderJournalTable);
+
+  // Navigasi Next News / Prev News / Step Candle (+1) pada Chart Otomatis
+  document.getElementById('btn-auto-next-news')?.addEventListener('click', () => {
+    if (!state.trades.length) return;
+    state.stepCursorIdx = -1;
+    const nextIdx = (state.activeTradeIdx + 1) % state.trades.length;
+    focusTradeOnChart(nextIdx);
+  });
+
+  document.getElementById('btn-auto-prev-news')?.addEventListener('click', () => {
+    if (!state.trades.length) return;
+    state.stepCursorIdx = -1;
+    const prevIdx = state.activeTradeIdx <= 0 ? state.trades.length - 1 : state.activeTradeIdx - 1;
+    focusTradeOnChart(prevIdx);
+  });
+
+  document.getElementById('btn-auto-step-replay')?.addEventListener('click', () => {
+    if (!state.trades.length || !state.candles.length) return;
+    const idx = state.activeTradeIdx >= 0 ? state.activeTradeIdx : 0;
+    const tr = state.trades[idx];
+    if (state.stepCursorIdx < 0) {
+      const eIdx = state.candles.findIndex((c) => c.time >= (tr.entryTime || tr.newsTime));
+      state.stepCursorIdx = eIdx >= 0 ? eIdx : 0;
+    } else if (state.stepCursorIdx < state.candles.length - 1) {
+      state.stepCursorIdx += 1;
+    }
+    focusTradeOnChart(idx, state.candles[state.stepCursorIdx].time);
+  });
+
+  document.getElementById('btn-auto-fit-all')?.addEventListener('click', () => {
+    if (state.chart && state.candles.length > 0) {
+      state.stepCursorIdx = -1;
+      state.candleSeries.setData(state.candles);
+      state.chart.timeScale().fitContent();
+    }
+  });
+
+  // Export CSV Lengkap (termasuk Auto BE 1:1 & Ekuitas)
+  document.getElementById('btn-auto-export-csv')?.addEventListener('click', () => {
+    if (!state.trades.length) return;
+    const headers = ['No', 'Waktu_WIB', 'Berita', 'Arah', 'Entry', 'SL_Awal', 'SL_Akhir', 'Auto_BE_1_1', 'TP', 'Exit', 'Hasil', 'Pips', 'Lot', 'PnL_USD', 'Ekuitas_USD'];
+    const rows = state.trades.map((tr) => [
+      tr.no,
+      `"${fmtWib(tr.newsTime || tr.entryTime)}"`,
+      `"${String(tr.indicator || tr.newsTitle || '').replace(/"/g, '""')}"`,
+      tr.side,
+      tr.entryPrice.toFixed(2),
+      tr.origSlPrice.toFixed(2),
+      tr.slPrice.toFixed(2),
+      tr.beTriggered ? 'YA' : 'TIDAK',
+      tr.tpPrice.toFixed(2),
+      tr.exitPrice.toFixed(2),
+      tr.outcome,
+      tr.pips,
+      tr.lotSize,
+      tr.pnlUsd.toFixed(2),
+      tr.balanceAfter.toFixed(2)
+    ].join(','));
+    const csvBlob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(csvBlob);
+    a.download = `xauusd-h4-auto-backtest-be-${Date.now()}.csv`;
+    a.click();
+  });
+})();
+</script>
+
 </body>
 </html>
