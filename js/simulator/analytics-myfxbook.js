@@ -2,6 +2,7 @@
   let isPatchingAnalytics = false;
 
   function enforceIsolatedAnalytics() {
+    try {
     if (Array.isArray(explicitClosedTrades) && typeof window.__NORMALIZE_XAU_TRADE__ === 'function') {
       explicitClosedTrades = trades.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
     } else if ((!Array.isArray(explicitClosedTrades) || trades.length === 0) && typeof window.__GET_LIVE_SESSION_TRADES__ === 'function') {
@@ -50,6 +51,8 @@
   }
 })();
 
+
+  } catch (_anaErr) { console.warn("[AnalyticsGuard]", _anaErr);   }
 
 // === EXTENDED MYFXBOOK METRICS (11 METRIK LENGKAP PER SESI) ===
 (function () {
@@ -142,7 +145,7 @@
 
     const ses = getActiveSessionSnapshot();
     const initBal = Number(explicitInitBal ?? ses.initialBalance) || 10000;
-    const explicitClosedTrades = Array.isArray(explicitTrades)
+    const trades = Array.isArray(explicitTrades)
       ? explicitTrades
       : (Array.isArray(ses.closedTrades) ? ses.closedTrades : []);
 

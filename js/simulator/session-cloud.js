@@ -755,252 +755,84 @@
 })();
 
 
-// === CUSTOM CALENDAR RANGE PERSISTENCE LOCK V3 (PER-SESSION) ===
+// === CUSTOM CALENDAR RANGE PERSISTENCE LOCK V4 ===
 (function () {
   const LOCK_KEY = 'xau_session_calendar_lock_v3';
-  let isAutoApplyingCalendar = false;
-  let hasRestoredInitialPageLoad = false;
+  let userClickedApplyTs = 0;
 
-  function readCalendarLocks() {
+  function saveLockedRange(startIso, endIso, rangeText) {
+    if (!startIso || !endIso) return;
     try {
-      const raw = localStorage.getItem(LOCK_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      return (parsed && typeof parsed === 'object') ? parsed : {};
-    } catch (_) {
-      return {};
-    }
-  }
+      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+      if (!activeId) return;
 
-  function writeCalendarLock(sessionId, data) {
-    if (!sessionId) return;
-    try {
-      const all = readCalendarLocks();
-      all[sessionId] = { ...(all[sessionId] || {}), ...data, updatedAt: Date.now() };
-      localStorage.setItem(LOCK_KEY, JSON.stringify(all));
+      const s = startIso.split('-');
+      const e = endIso.split('-');
+      const dmy = rangeText || `${s[2]}/${s[1]}/${s[0]} - ${e[2]}/${e[1]}/${e[0]}`;
+
+      const rawLocks = localStorage.getItem(LOCK_KEY);
+      const locks = rawLocks ? JSON.parse(rawLocks) : {};
+      locks[activeId] = { startIso, endIso, rangeText: dmy, updatedAt: Date.now() };
+      localStorage.setItem(LOCK_KEY, JSON.stringify(locks));
+
+      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      if (rawList) {
+        const list = JSON.parse(rawList);
+        const idx = Array.isArray(list) ? list.findIndex((item) => item.id === activeId) : -1;
+        if (idx !== -1) {
+          list[idx].appliedStartIso = startIso;
+          list[idx].appliedEndIso = endIso;
+          list[idx].savedRangeText = dmy;
+          localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+        }
+      }
     } catch (_) {}
   }
 
-  function getActiveSessionState() {
-    try {
-      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
-      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
-      const list = rawList ? JSON.parse(rawList) : [];
-      const ses = Array.isArray(list) ? list.find((s) => s.id === activeId) : null;
-      return { activeId, list, ses };
-    } catch (_) {
-      return { activeId: null, list: [], ses: null };
-    }
-  }
-
-  function dmyRangeToIso(rangeText) {
-    const m = String(rangeText || '').match(/(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2})\/(\d{2})\/(\d{4})/);
+  function parseDmyRange(txt) {
+    const m = String(txt || '').match(/(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2})\/(\d{2})\/(\d{4})/);
     if (!m) return null;
     return {
-      rangeText: `${m[1]}/${m[2]}/${m[3]} - ${m[4]}/${m[5]}/${m[6]}`,
       startIso: `${m[3]}-${m[2]}-${m[1]}`,
-      endIso: `${m[6]}-${m[5]}-${m[4]}`
+      endIso: `${m[6]}-${m[5]}-${m[4]}`,
+      rangeText: `${m[1]}/${m[2]}/${m[3]} - ${m[4]}/${m[5]}/${m[6]}`
     };
   }
 
-  function isoToDmyRange(startIso, endIso) {
-    const s = String(startIso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-    const e = String(endIso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!s || !e) return '';
-    return `${s[3]}/${s[2]}/${s[1]} - ${e[3]}/${e[2]}/${e[1]}`;
-  }
-
-  // Cari tombol/kotak tampilan "01/01/2024 - 15/12/2026" di bawah RENTANG PERIODE
-  function findPeriodTriggerButton() {
-    const candidates = document.querySelectorAll('button, div[role="button"], .period-trigger, [id*="period" i], [id*="range" i]');
-    for (const el of candidates) {
-      const txt = (el.textContent || '').trim();
-      if (/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(txt) && txt.length < 60) {
-        // Pastikan bukan teks preview di dalam modal kalender yang terbuka
-        const parentText = el.parentElement ? (el.parentElement.textContent || '') : '';
-        if (!parentText.includes('Batal') && !parentText.includes('Terapkan')) {
-          return el;
-        }
-      }
-    }
-    return null;
-  }
-
-  // Cari modal kalender yang sedang terbuka (memiliki tombol Batal & Terapkan)
-  function findOpenCalendarModal() {
-    const btns = Array.from(document.querySelectorAll('button'));
-    const applyBtn = btns.find((b) => (b.textContent || '').trim() === 'Terapkan' && b.offsetParent !== null);
-    if (!applyBtn) return null;
-    let container = applyBtn.parentElement;
-    while (container && container !== document.body) {
-      const txt = container.textContent || '';
-      if (txt.includes('Batal') && txt.includes('Terapkan') && /\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(txt)) {
-        return { container, applyBtn };
-      }
-      container = container.parentElement;
-    }
-    return { container: document.body, applyBtn };
-  }
-
-  function persistRangeForActiveSession(rangeInfo) {
-    if (!rangeInfo || !rangeInfo.rangeText) return;
-    const { activeId, list, ses } = getActiveSessionState();
-    if (!activeId) return;
-
-    writeCalendarLock(activeId, rangeInfo);
-
-    if (ses && Array.isArray(list)) {
-      ses.appliedStartIso = rangeInfo.startIso;
-      ses.appliedEndIso = rangeInfo.endIso;
-      ses.savedRangeText = rangeInfo.rangeText;
-      try {
-        localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
-      } catch (_) {}
-    }
-  }
-
-  // Tangkap klik tombol "Terapkan" oleh pengguna secara manual
+  // 1. Tangkap klik tombol "Terapkan" pada popup kalender
   document.addEventListener('click', function (ev) {
-    if (isAutoApplyingCalendar) return;
     const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
     if (!btn) return;
-    const label = (btn.textContent || '').trim();
-    if (label === 'Terapkan') {
-      const modal = findOpenCalendarModal();
-      const previewMatch = modal
-        ? (modal.container.textContent || '').match(/(\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4})/)
-        : null;
-      if (previewMatch) {
-        const parsed = dmyRangeToIso(previewMatch[1]);
-        if (parsed) persistRangeForActiveSession(parsed);
-      }
-      setTimeout(() => {
-        const trig = findPeriodTriggerButton();
-        if (trig) {
-          const parsedAfter = dmyRangeToIso(trig.textContent || '');
-          if (parsedAfter) persistRangeForActiveSession(parsedAfter);
+    if ((btn.textContent || '').trim() === 'Terapkan') {
+      userClickedApplyTs = Date.now();
+      // Baca preview tanggal di dalam modal sebelum modal ditutup
+      let box = btn.parentElement;
+      while (box && box !== document.body) {
+        const parsed = parseDmyRange(box.textContent || '');
+        if (parsed) {
+          saveLockedRange(parsed.startIso, parsed.endIso, parsed.rangeText);
+          break;
         }
-      }, 150);
+        box = box.parentElement;
+      }
     }
   }, true);
 
-  function getSavedTargetForActiveSession() {
-    const { activeId, ses } = getActiveSessionState();
-    if (!activeId) return null;
-    const locks = readCalendarLocks();
-    const lock = locks[activeId];
-    if (lock && lock.rangeText && lock.startIso && lock.endIso) {
-      return lock;
-    }
-    if (ses && ses.savedRangeText) {
-      const parsed = dmyRangeToIso(ses.savedRangeText);
-      if (parsed) return parsed;
-    }
-    if (ses && ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2020-01-01') {
-      const rt = isoToDmyRange(ses.appliedStartIso, ses.appliedEndIso);
-      if (rt) return { rangeText: rt, startIso: ses.appliedStartIso, endIso: ses.appliedEndIso };
-    }
-    if (ses && ses.name) {
-      const yrMatch = String(ses.name).match(/\b(202[0-6])\b/);
-      if (yrMatch) {
-        const yr = yrMatch[1];
-        return { rangeText: `01/01/${yr} - 31/12/${yr}`, startIso: `${yr}-01-01`, endIso: `${yr}-12-31` };
-      }
-    }
-    return null;
-  }
-
-  function applySavedCalendarRange(forceRun) {
-    if (isAutoApplyingCalendar) return;
-    const target = getSavedTargetForActiveSession();
-    if (!target) return;
-
-    const triggerBtn = findPeriodTriggerButton();
-    if (!triggerBtn) return;
-
-    const currentText = (triggerBtn.textContent || '').trim();
-    if (!forceRun && currentText.includes(target.rangeText)) {
-      hasRestoredInitialPageLoad = true;
-      return;
-    }
-
-    // Jika modal kalender sedang dibuka pengguna secara manual, jangan ganggu
-    if (findOpenCalendarModal()) return;
-
-    isAutoApplyingCalendar = true;
-    try {
-      // 1. Buka modal kalender
-      triggerBtn.click();
-
-      setTimeout(() => {
-        const modal = findOpenCalendarModal();
-        if (!modal) {
-          isAutoApplyingCalendar = false;
-          return;
+  // 2. Tangkap URL /api/backtest-prices?start=...&end=... setelah pengguna menekan Terapkan
+  if (typeof window.fetch === 'function' && !window.fetch.__calRangeSpyHooked) {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async function (input, init) {
+      try {
+        const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+        if (url.includes('/api/backtest-prices') && (Date.now() - userClickedApplyTs < 5000)) {
+          const u = new URL(url, window.location.origin);
+          const st = u.searchParams.get('start');
+          const en = u.searchParams.get('end');
+          if (st && en) saveLockedRange(st, en, null);
         }
-
-        const allModalBtns = Array.from(modal.container.querySelectorAll('button'));
-
-        // Cek apakah target adalah preset tahun penuh (01/01/YYYY - 31/12/YYYY) atau Semua (2020-2026)
-        const fullYearMatch = target.rangeText.match(/^01\/01\/(202[0-6])\s*-\s*31\/12\/\1$/);
-        if (target.rangeText === '01/01/2020 - 31/12/2026') {
-          const allPreset = allModalBtns.find((b) => /Semua\s*\(2020-2026\)/i.test(b.textContent || ''));
-          if (allPreset) allPreset.click();
-        } else if (fullYearMatch) {
-          const yrStr = fullYearMatch[1];
-          const yrBtn = allModalBtns.find((b) => (b.textContent || '').trim() === yrStr);
-          if (yrBtn) yrBtn.click();
-        } else {
-          // Untuk tanggal kustom bulan/hari tertentu: pilih tahun awal dulu sebagai basis
-          const startYr = target.startIso.slice(0, 4);
-          const yrBtn = allModalBtns.find((b) => (b.textContent || '').trim() === startYr);
-          if (yrBtn) yrBtn.click();
-        }
-
-        setTimeout(() => {
-          const modal2 = findOpenCalendarModal();
-          if (modal2 && modal2.applyBtn) {
-            modal2.applyBtn.click();
-            hasRestoredInitialPageLoad = true;
-          }
-          setTimeout(() => { isAutoApplyingCalendar = false; }, 350);
-        }, 80);
-      }, 60);
-    } catch (_) {
-      isAutoApplyingCalendar = false;
-    }
-  }
-
-  // Pantau perubahan pilihan sesi di dropdown atas agar otomatis memuat kalender milik sesi tersebut
-  function bindSessionDropdownWatcher() {
-    const selects = document.querySelectorAll('select');
-    for (const sel of selects) {
-      if (sel.__calSessionWatcher) continue;
-      const isSessionSel = Array.from(sel.options).some((o) => /\(\d+\s*Trade\)/i.test(o.textContent || ''));
-      if (isSessionSel) {
-        sel.__calSessionWatcher = true;
-        sel.addEventListener('change', () => {
-          setTimeout(() => applySavedCalendarRange(true), 250);
-        });
-      }
-    }
-  }
-
-  function bootCalendarPersistence() {
-    bindSessionDropdownWatcher();
-    applySavedCalendarRange(false);
-    setTimeout(() => {
-      bindSessionDropdownWatcher();
-      if (!hasRestoredInitialPageLoad) applySavedCalendarRange(false);
-    }, 900);
-    setTimeout(() => {
-      bindSessionDropdownWatcher();
-      applySavedCalendarRange(false);
-    }, 2200);
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => setTimeout(bootCalendarPersistence, 450));
-  } else {
-    setTimeout(bootCalendarPersistence, 450);
+      } catch (_) {}
+      return origFetch(input, init);
+    };
+    window.fetch.__calRangeSpyHooked = true;
   }
 })();

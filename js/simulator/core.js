@@ -1,3 +1,48 @@
+// === BOOT SAVED PERIOD RANGE HELPER ===
+window.__GET_INITIAL_SAVED_RANGE__ = function () {
+  const fallback = { startIso: '2024-01-01', endIso: '2026-12-15', rangeText: '01/01/2024 - 15/12/2026' };
+  try {
+    const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+    const locksRaw = localStorage.getItem('xau_session_calendar_lock_v3');
+    const locks = locksRaw ? JSON.parse(locksRaw) : {};
+    if (activeId && locks && locks[activeId] && locks[activeId].startIso && locks[activeId].endIso) {
+      const lk = locks[activeId];
+      const s = lk.startIso.split('-');
+      const e = lk.endIso.split('-');
+      return {
+        startIso: lk.startIso,
+        endIso: lk.endIso,
+        rangeText: lk.rangeText || `${s[2]}/${s[1]}/${s[0]} - ${e[2]}/${e[1]}/${e[0]}`
+      };
+    }
+    const sesRaw = localStorage.getItem('xau_replay_isolated_sessions_v1');
+    const list = sesRaw ? JSON.parse(sesRaw) : [];
+    const ses = Array.isArray(list) ? list.find((item) => item.id === activeId) : null;
+    if (ses) {
+      if (ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2020-01-01') {
+        const s = ses.appliedStartIso.split('-');
+        const e = ses.appliedEndIso.split('-');
+        return {
+          startIso: ses.appliedStartIso,
+          endIso: ses.appliedEndIso,
+          rangeText: ses.savedRangeText || `${s[2]}/${s[1]}/${s[0]} - ${e[2]}/${e[1]}/${e[0]}`
+        };
+      }
+      const yrMatch = String(ses.name || '').match(/\b(202[0-6])\b/);
+      if (yrMatch) {
+        const yr = yrMatch[1];
+        return {
+          startIso: `${yr}-01-01`,
+          endIso: `${yr}-12-31`,
+          rangeText: `01/01/${yr} - 31/12/${yr}`
+        };
+      }
+    }
+  } catch (_) {}
+  return fallback;
+};
+// === END BOOT SAVED PERIOD RANGE HELPER ===
+
 const INITIAL_BALANCE = 10000;
     const PIP_SIZE = 0.1;
     const PIP_VALUE_PER_LOT = 10;
@@ -28,8 +73,8 @@ const INITIAL_BALANCE = 10000;
     let closedTrades = [];
     let nextOrderId = 1;
 
-    const TODAY_ISO = '2026-12-15';
-    let appliedStartIso = '2024-01-01';
+    const TODAY_ISO = (window.__GET_INITIAL_SAVED_RANGE__ ? window.__GET_INITIAL_SAVED_RANGE__().endIso : '2026-12-15');
+    let appliedStartIso = (window.__GET_INITIAL_SAVED_RANGE__ ? window.__GET_INITIAL_SAVED_RANGE__().startIso : '2024-01-01');
     let appliedEndIso = TODAY_ISO;
 
     let tempStartIso = appliedStartIso;
