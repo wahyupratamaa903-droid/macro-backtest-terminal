@@ -75,13 +75,44 @@
 
   function ingestNews(arr) {
     if (!Array.isArray(arr) || !arr.length) return;
+    const scoreEv = (ev) => {
+      let s = 0;
+      if (String(ev.event || ev.title || '').length > 6) s += 4;
+      if (ev.forecast !== undefined && ev.forecast !== null && String(ev.forecast).trim() !== '' && String(ev.forecast) !== '-') s += 2;
+      if (ev.previous !== undefined && ev.previous !== null && String(ev.previous).trim() !== '' && String(ev.previous) !== '-') s += 2;
+      return s;
+    };
     for (let i = 0; i < arr.length; i++) {
       const ev = arr[i];
       if (!ev || typeof ev !== 'object') continue;
       const title = String(ev.event || ev.title || ev.code || '');
       const dateStr = String(ev.dateISO || ev.date || '');
       if (!title && !dateStr) continue;
-      const key = ev.id || `${dateStr}_${ev.timeWIB || ''}_${ev.code || title}`;
+
+      const cat = classifyCode(ev);
+      const tSec = parseEventTimeSec(ev);
+      if (['NFP', 'CPI', 'FOMC'].includes(cat) && tSec > 0) {
+        let existingKey = null;
+        let existingEv = null;
+        for (const [k, prev] of state.allNewsMap.entries()) {
+          if (classifyCode(prev) === cat && Math.abs(tSec - parseEventTimeSec(prev)) <= 48 * 3600) {
+            existingKey = k;
+            existingEv = prev;
+            break;
+          }
+        }
+        if (existingKey) {
+          if (scoreEv(ev) > scoreEv(existingEv)) {
+            state.allNewsMap.delete(existingKey);
+            const newKey = `${cat}_${Math.floor(tSec / 86400)}`;
+            state.allNewsMap.set(newKey, ev);
+          }
+          continue;
+        }
+      }
+      const key = ['NFP', 'CPI', 'FOMC'].includes(cat) && tSec > 0
+        ? `${cat}_${Math.floor(tSec / 86400)}`
+        : (ev.id || `${dateStr}_${ev.timeWIB || ''}_${ev.code || title}`);
       state.allNewsMap.set(key, ev);
     }
   }
@@ -964,6 +995,44 @@
 
     document.getElementById('btn-ap-run-lab')?.addEventListener('click', runProbabilityLab);
   }
+
+  
+  // Watcher cadangan langsung pada indikator waktu & counter replay (mis. "325 / 1684")
+  let __lastObservedBarIdx = -1;
+  function syncFromReplayClockDom() {
+    const bodyTxt = document.body ? document.body.innerText : '';
+    const mCounter = bodyTxt.match(/\b(\d+)\s*\/\s*(\d{3,5})\b/);
+    const mClock = bodyTxt.match(/WAKTU:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*WIB/);
+    if (!mCounter && !mClock) return;
+
+    const curIdx = mCounter ? Number(mCounter[1]) : -1;
+    if (curIdx > 0 && __lastObservedBarIdx > 0 && curIdx < __lastObservedBarIdx) {
+      state.lastProcessedBarTime = 0;
+      state.activeSetup = null;
+      state.triggeredNewsIds.clear();
+      updateStatusBanner();
+    }
+    if (curIdx > 0) __lastObservedBarIdx = curIdx;
+
+    if (mClock && state.allCandlesMap.size > 0) {
+      const tz = state.chartIsWibShifted ? 'Z' : '+07:00';
+      const activeMs = Date.parse(`${mClock[1]}T${mClock[2]}:00${tz}`);
+      if (!Number.isNaN(activeMs)) {
+        const activeSec = Math.floor(activeMs / 1000);
+        const sorted = Array.from(state.allCandlesMap.values()).sort((a, b) => a.time - b.time);
+        const idx = sorted.findIndex((c) => c.time >= activeSec);
+        if (idx > 0) {
+          const start = Math.max(0, idx - 6);
+          for (let j = start; j <= idx - 1; j++) {
+            if (sorted[j].time > state.lastProcessedBarTime) {
+              evaluateClosedCandle(sorted[j]);
+            }
+          }
+        }
+      }
+    }
+  }
+  setInterval(syncFromReplayClockDom, 120);
 
   window.addEventListener('DOMContentLoaded', mountAutopilotUI);
   setInterval(mountAutopilotUI, 350);

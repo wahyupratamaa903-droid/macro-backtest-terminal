@@ -1,3 +1,52 @@
+
+function __dedupeMacroEventsList(list) {
+  if (!Array.isArray(list)) return [];
+  const getCat = (ev) => {
+    const s = `${ev.code || ''} ${ev.indicator || ''} ${ev.event || ''} ${ev.title || ''}`.toUpperCase();
+    if (s.includes('NFP') || s.includes('NON-FARM') || s.includes('NONFARM')) return 'NFP';
+    if (s.includes('CPI') || s.includes('CONSUMER PRICE')) return 'CPI';
+    if (s.includes('FOMC') || s.includes('FEDERAL FUNDS') || s.includes('RATE') || s.includes('BUNGA')) return 'FOMC';
+    return 'OTHER';
+  };
+  const getTs = (ev) => {
+    const d = String(ev.dateISO || ev.date || '').trim();
+    const t = String(ev.timeWIB || ev.wib || '20:30').replace(/\s*WIB/i, '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      const hhmm = /^\d{1,2}:\d{2}$/.test(t) ? t.padStart(5, '0') : '20:30';
+      const ms = Date.parse(`${d}T${hhmm}:00Z`);
+      if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
+    }
+    return Number(ev.timeSec || ev.timestamp || 0);
+  };
+  const scoreEvent = (ev) => {
+    let sc = 0;
+    const title = String(ev.event || ev.title || '');
+    if (title.length > 6) sc += 4;
+    if (ev.forecast !== undefined && ev.forecast !== null && String(ev.forecast).trim() !== '' && String(ev.forecast) !== '-') sc += 2;
+    if (ev.previous !== undefined && ev.previous !== null && String(ev.previous).trim() !== '' && String(ev.previous) !== '-') sc += 2;
+    const wib = String(ev.timeWIB || '');
+    if (/^(19:30|20:30|01:00|02:00)/.test(wib)) sc += 1;
+    return sc;
+  };
+  const sorted = [...list].sort((a, b) => getTs(a) - getTs(b));
+  const out = [];
+  for (const ev of sorted) {
+    const cat = getCat(ev);
+    const ts = getTs(ev);
+    if (cat === 'OTHER' || !ts) {
+      out.push(ev);
+      continue;
+    }
+    const dupIdx = out.findIndex((prev) => getCat(prev) === cat && Math.abs(ts - getTs(prev)) <= 48 * 3600);
+    if (dupIdx === -1) {
+      out.push(ev);
+    } else if (scoreEvent(ev) > scoreEvent(out[dupIdx])) {
+      out[dupIdx] = ev;
+    }
+  }
+  return out;
+}
+
 // === BOOT SAVED PERIOD RANGE HELPER ===
 window.__GET_INITIAL_SAVED_RANGE__ = function () {
   const fallback = { startIso: '2024-01-01', endIso: '2026-12-15', rangeText: '01/01/2024 - 15/12/2026' };
