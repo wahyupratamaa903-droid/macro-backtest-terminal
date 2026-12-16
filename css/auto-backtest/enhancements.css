@@ -1,0 +1,671 @@
+html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .wrap {
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+  .session-bar-card {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(9, 14, 26, 0.98));
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 12px;
+    padding: 11px 12px;
+    margin-bottom: 12px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .session-top-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+  }
+  .session-select-wrap {
+    width: 100%;
+    min-width: 0;
+  }
+  .session-select-wrap select {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    background: #060a12;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 8px;
+    padding: 9px 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+  }
+  .session-btn-group {
+    display: grid;
+    grid-template-columns: 1.35fr 0.85fr 1fr 0.55fr;
+    gap: 6px;
+    width: 100%;
+  }
+  .s-btn {
+    background: rgba(30, 41, 59, 0.92);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 8px;
+    padding: 8px 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .s-btn:hover { border-color: #f59e0b; color: #fff; }
+  .s-btn-gold {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #060a12;
+    border: none;
+  }
+  .s-btn-share {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.45);
+    color: #34d399;
+  }
+  .session-meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(148, 163, 184, 0.12);
+    font-size: 11px;
+  }
+  .chart-shield-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 10px;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    background: rgba(16, 185, 129, 0.12);
+    color: #34d399;
+  }
+  .cloud-sync-tag {
+    color: #94a3b8;
+    font-size: 10px;
+  }
+  .share-readonly-banner {
+    display: none;
+    background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(16, 185, 129, 0.18));
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: #e0f2fe;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .share-readonly-banner.active { display: flex; }
+
+  /* Modal Buat Backtest (Gaya Myfxbook Dark) */
+  .iso-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    background: rgba(10, 12, 16, 0.8);
+    backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    box-sizing: border-box;
+  }
+  .iso-modal-backdrop.open { display: flex; }
+  .mfb-modal-box {
+    width: 100%;
+    max-width: 400px;
+    background: #23262d;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    color: #e2e8f0;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+    overflow: hidden;
+  }
+  .mfb-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 15px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .mfb-modal-title {
+    font-size: 16px;
+    font-weight: 500;
+    color: #e2e8f0;
+    margin: 0;
+  }
+  .mfb-close-x {
+    background: transparent;
+    border: none;
+    color: #6b7280;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px;
+  }
+  .mfb-modal-body {
+    padding: 16px 18px 6px 18px;
+  }
+  .mfb-field {
+    margin-bottom: 15px;
+  }
+  .mfb-field label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #d1d5db;
+    margin-bottom: 6px;
+  }
+  .mfb-req { color: #ef4444; margin-left: 2px; }
+  .mfb-input, .mfb-select {
+    width: 100%;
+    box-sizing: border-box;
+    height: 41px;
+    background: #1b1e24;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #e5e7eb;
+    border-radius: 4px;
+    padding: 0 12px;
+    font-size: 13.5px;
+    outline: none;
+  }
+  .mfb-input:focus, .mfb-select:focus { border-color: #f59e0b; }
+  .mfb-input.invalid { border-color: #ef4444; }
+  .mfb-select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 34px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='%239ca3af'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
+  }
+  .mfb-custom-row {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .mfb-custom-row.show { display: grid; }
+  .mfb-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 13px 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: #23262d;
+  }
+  .mfb-btn-cancel {
+    background: #373b44;
+    color: #e5e7eb;
+    border: none;
+    border-radius: 4px;
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .mfb-btn-submit {
+    background: #f59e0b;
+    color: #ffffff;
+    border: none;
+    border-radius: 4px;
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .share-report-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin: 10px 0 14px 0;
+  }
+  .share-stat-cell {
+    background: #1b1e24;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    padding: 8px 10px;
+  }
+  .share-stat-cell span { display: block; font-size: 10px; color: #9ca3af; }
+  .share-stat-cell strong { font-size: 13px; color: #f8fafc; font-family: 'JetBrains Mono', monospace; }
+
+*, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  /* Tombol indikator & switch mode perangkat di header */
+  .device-mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(30, 41, 59, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #38bdf8;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .device-mode-pill:hover {
+    border-color: #f59e0b;
+    color: #fbbf24;
+  }
+
+  /* === MODE HP / MOBILE (Otomatis untuk layar <= 820px atau pilihan Mode HP) === */
+  html[data-device="mobile"],
+  html[data-device="mobile"] body {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden !important;
+    margin: 0;
+    padding: 0;
+  }
+
+  html[data-device="mobile"] .wrap,
+  html[data-device="mobile"] .container,
+  html[data-device="mobile"] main,
+  html[data-device="mobile"] section,
+  html[data-device="mobile"] .card,
+  html[data-device="mobile"] .panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  html[data-device="mobile"] .wrap {
+    padding: 8px 10px 24px 10px !important;
+  }
+
+  /* Header & Navigasi Atas Rapi di HP */
+  html[data-device="mobile"] header,
+  html[data-device="mobile"] .topbar,
+  html[data-device="mobile"] .nav-bar {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  /* Cegah dropdown berita & kartu berita mendorong lebar halaman */
+  html[data-device="mobile"] select,
+  html[data-device="mobile"] input {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  html[data-device="mobile"] #eventJumpSelect {
+    width: 100% !important;
+    font-size: 12px !important;
+    text-overflow: ellipsis;
+  }
+  html[data-device="mobile"] #macroPillsContainer {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Tinggi Chart Optimal di HP agar Chart + Play + BUY/SELL muat 1 layar */
+  html[data-device="mobile"] #chartContainer,
+  html[data-device="mobile"] #tvChartContainer,
+  html[data-device="mobile"] .chart-box {
+    width: 100% !important;
+    height: 285px !important;
+    min-height: 260px !important;
+  }
+
+  /* Bar Kontrol Replay (-1, Play, +1 Candle, Speed) */
+  html[data-device="mobile"] .replay-controls,
+  html[data-device="mobile"] .controls-row,
+  html[data-device="mobile"] .playback-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .replay-controls button,
+  html[data-device="mobile"] .playback-bar button {
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+  }
+
+  /* KUNCI UTAMA: Baris Tombol BUY & SELL Selalu 50% : 50% Muat di Layar HP */
+  html[data-device="mobile"] .adaptive-order-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+    width: 100% !important;
+    margin: 8px 0 !important;
+  }
+  html[data-device="mobile"] #buyBtn,
+  html[data-device="mobile"] #sellBtn {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 44px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 8px !important;
+    white-space: nowrap !important;
+  }
+
+  /* Grid Dashboard Utama di HP ditumpuk 1 kolom vertikal */
+  html[data-device="mobile"] .adaptive-main-grid {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+    width: 100% !important;
+  }
+
+  /* Kartu Balance / Equity / Floating 3 kolom pas layar HP */
+  html[data-device="mobile"] .adaptive-metrics-3col {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .adaptive-metrics-3col > div {
+    padding: 8px 6px !important;
+    min-width: 0 !important;
+  }
+  html[data-device="mobile"] .adaptive-metrics-3col strong,
+  html[data-device="mobile"] .adaptive-metrics-3col .val {
+    font-size: 12px !important;
+  }
+
+  /* Input Lot Size, SL (Pips), TP (Pips) 3 kolom pas layar HP */
+  html[data-device="mobile"] .adaptive-inputs-3col {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .adaptive-inputs-3col label {
+    font-size: 10px !important;
+  }
+  html[data-device="mobile"] .adaptive-inputs-3col input {
+    width: 100% !important;
+    padding: 7px 6px !important;
+    font-size: 12.5px !important;
+  }
+
+  /* Tombol Preset Lot & RR wrap rapi */
+  html[data-device="mobile"] .adaptive-presets-wrap {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+    width: 100% !important;
+  }
+  html[data-device="mobile"] .adaptive-presets-wrap button {
+    flex: 1 1 auto !important;
+    padding: 6px 7px !important;
+    font-size: 11px !important;
+  }
+
+  /* Isolasi scroll horizontal khusus untuk tabel jurnal trade */
+  html[data-device="mobile"] .adaptive-table-scroll {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  html[data-device="mobile"] .adaptive-table-scroll table {
+    min-width: 540px;
+    font-size: 11.5px;
+  }
+
+  /* === MODE KOMPUTER / DESKTOP (Layar >= 821px) === */
+  html[data-device="desktop"] .wrap {
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 14px 20px 32px 20px;
+  }
+  html[data-device="desktop"] .adaptive-order-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 12px !important;
+    width: 100% !important;
+    margin: 10px 0 !important;
+  }
+  html[data-device="desktop"] .adaptive-main-grid {
+    display: grid !important;
+    grid-template-columns: 1.15fr 0.85fr !important;
+    gap: 14px !important;
+    align-items: start;
+  }
+
+#dbStatusBadge, .neon-badge { display: none !important; }
+
+.three-news-lab-box {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
+    width: 100%;
+    max-width: 100%;
+  }
+  .three-news-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 9px;
+  }
+  .three-news-header-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: #38bdf8;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .fn-verdict-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .fn-verdict-card {
+    background: rgba(6, 10, 18, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 8px;
+    padding: 8px 9px;
+    min-width: 0;
+  }
+  .fn-verdict-card small {
+    display: block;
+    font-size: 9.5px;
+    color: #94a3b8;
+    margin-bottom: 2px;
+    font-weight: 700;
+  }
+  .fn-verdict-card strong {
+    display: block;
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fn-verdict-card span {
+    display: block;
+    font-size: 10px;
+    color: #cbd5e1;
+    margin-top: 2px;
+  }
+  .fn-news-card {
+    background: rgba(6, 10, 18, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 8px;
+    padding: 9px 10px;
+    margin-bottom: 7px;
+  }
+  .fn-news-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+  .fn-news-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #f8fafc;
+  }
+  .fn-news-badge {
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .fn-dual-bar {
+    display: flex;
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgba(30, 41, 59, 0.95);
+    margin-bottom: 6px;
+  }
+  .fn-bar-win { background: #22c55e; height: 100%; }
+  .fn-bar-loss { background: #ef4444; height: 100%; }
+  .fn-news-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    font-size: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    color: #cbd5e1;
+    background: rgba(15, 23, 42, 0.65);
+    padding: 5px 7px;
+    border-radius: 6px;
+    margin-bottom: 5px;
+  }
+  .fn-news-sub {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 10px;
+    color: #94a3b8;
+  }
+  .zl-footer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 6px 9px;
+    background: rgba(6, 10, 18, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 7px;
+    font-size: 10px;
+    color: #94a3b8;
+  }
+  .zl-mini-btn {
+    background: rgba(30, 41, 59, 0.9);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+/* === EXTENDED MYFXBOOK PERFORMANCE METRICS (11 METRIK) === */
+.mfb-ext-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  width: 100%;
+}
+.mfb-ext-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #38bdf8;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mfb-growth-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 7px;
+}
+.mfb-growth-card {
+  background: rgba(6, 10, 18, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 7px;
+  padding: 6px 7px;
+  text-align: center;
+  min-width: 0;
+}
+.mfb-growth-card small {
+  display: block;
+  font-size: 9px;
+  color: #94a3b8;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.mfb-growth-card strong {
+  display: block;
+  font-size: 11.5px;
+  font-family: 'JetBrains Mono', monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mfb-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.mfb-stat-item {
+  background: rgba(6, 10, 18, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 7px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+.mfb-stat-item small {
+  display: block;
+  font-size: 9.5px;
+  color: #94a3b8;
+  margin-bottom: 2px;
+}
+.mfb-stat-item strong {
+  display: block;
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
