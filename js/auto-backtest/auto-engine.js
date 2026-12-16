@@ -241,8 +241,8 @@
 
   function triggerNativeOrder(side) {
     const btn = side === 'BUY'
-      ? (document.getElementById('btn-buy') || findNativeButton(/^BUY\b/i))
-      : (document.getElementById('btn-sell') || findNativeButton(/^SELL\b/i));
+      ? (document.getElementById('buyMarketBtn') || findNativeButton(/^BUY\b/i))
+      : (document.getElementById('sellMarketBtn') || findNativeButton(/^SELL\b/i));
     if (btn && !btn.disabled) {
       btn.click();
       return true;
@@ -265,7 +265,7 @@
     if (pos.count <= 0) return;
 
     // Baca SL pips dari input asli Market Replay
-    const slInp = document.getElementById('input-sl') || Array.from(document.querySelectorAll('input[type="number"]')).find((inp) => {
+    const slInp = document.getElementById('slPipsInput') || Array.from(document.querySelectorAll('input[type="number"]')).find((inp) => {
       const lbl = (inp.previousElementSibling?.textContent || inp.parentElement?.textContent || '').toUpperCase();
       return lbl.includes('SL (PIPS)');
     });
@@ -277,7 +277,7 @@
       (b) => !b.closest('#autopilot-replay-deck') && /^BE$/i.test((b.textContent || '').trim())
     );
     // Tombol BE global atau per-posisi
-    const beBtn = document.getElementById('btn-be') || posItems[0];
+    const beBtn = document.getElementById('beAllBtn') || posItems[0];
     if (!beBtn || beBtn.disabled) return;
 
     // Periksa teks posisi terbuka untuk entry price & SL price
@@ -739,8 +739,8 @@
       return t >= minSec && t <= maxSec;
     });
 
-    const slInp = document.getElementById('input-sl') || Array.from(document.querySelectorAll('input[type="number"]')).find((i) => (i.parentElement?.textContent || '').includes('SL (PIPS)'));
-    const tpInp = document.getElementById('input-tp') || Array.from(document.querySelectorAll('input[type="number"]')).find((i) => (i.parentElement?.textContent || '').includes('TP (PIPS)'));
+    const slInp = document.getElementById('slPipsInput') || Array.from(document.querySelectorAll('input[type="number"]')).find((i) => (i.parentElement?.textContent || '').includes('SL (PIPS)'));
+    const tpInp = document.getElementById('tpPipsInput') || Array.from(document.querySelectorAll('input[type="number"]')).find((i) => (i.parentElement?.textContent || '').includes('TP (PIPS)'));
     const slPips = Math.max(10, Number(slInp?.value || 200));
     const tpPips = Math.max(10, Number(tpInp?.value || 400));
 
@@ -930,7 +930,7 @@
         stopAutoJumpIfActive();
         return;
       }
-      const stepBtn = document.getElementById('btn-step-forward') || findNativeButton(/\+1\s*Candle/i);
+      const stepBtn = document.getElementById('stepNextBtn') || findNativeButton(/\+1\s*Candle/i);
       if (!stepBtn) {
         alert('Tombol +1 Candle tidak ditemukan di halaman.');
         return;
