@@ -152,9 +152,9 @@
         `<td style="font-family:'JetBrains Mono',monospace;white-space:nowrap;">${timeStr}</td>`,
         `<td style="font-family:'JetBrains Mono',monospace;">${entryPx}</td>`,
         `<td style="font-family:'JetBrains Mono',monospace;">${exitPx}</td>`,
+        `<td style="color:#cbd5e1;font-size:11px;white-space:nowrap;">${note}</td>`,
         `<td style="color:${pnlColor};font-family:'JetBrains Mono',monospace;">${pips >= 0 ? '+' : ''}${pips.toFixed(0)}</td>`,
-        `<td style="color:${pnlColor};font-weight:800;font-family:'JetBrains Mono',monospace;">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>`,
-        `<td style="color:#cbd5e1;font-size:11px;">${note}</td>`
+        `<td style="color:${pnlColor};font-weight:800;font-family:'JetBrains Mono',monospace;">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>`
       ];
       return `<tr>${cells.slice(0, colCount).join('')}</tr>`;
     }).join('');

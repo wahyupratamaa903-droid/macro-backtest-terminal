@@ -1707,7 +1707,7 @@ window.__XAU_SIM_BRIDGE__ = {
 
 // === LIVE TRADE NORMALIZER & SINGLE SOURCE OF TRUTH ===
 (function () {
-  const CORE_TRADE_ARRAYS = ['stateHistoryStack', 'equityHistory', 'closedTrades', 'eventLists', 'sliced', 'stillOpen', 'groupedList', 'rebuiltPoints', 'keys'];
+  const REAL_TRADE_VARS = ['stateHistoryStack'];
 
   function parseEpochSecSafe(val) {
     if (val === null || val === undefined || val === '') return null;
@@ -1742,30 +1742,32 @@ window.__XAU_SIM_BRIDGE__ = {
 
   window.__NORMALIZE_XAU_TRADE__ = function (tr, idx) {
     if (!tr || typeof tr !== 'object') return null;
-    const rawSide = String(tr.type ?? tr.side ?? tr.direction ?? tr.action ?? tr.dir ?? 'BUY').toUpperCase();
+
+    const entryPxRaw = Number(tr.entryPrice ?? tr.openPrice ?? tr.entry ?? tr.open ?? tr.open_price ?? 0);
+    const exitPxRaw = Number(tr.exitPrice ?? tr.closePrice ?? tr.exit ?? tr.close ?? tr.close_price ?? 0);
+    const entryPrice = Number.isFinite(entryPxRaw) ? entryPxRaw : 0;
+    const exitPrice = Number.isFinite(exitPxRaw) ? exitPxRaw : 0;
+
+    // GERBANG KETAT: Tolak mutlak objek palsu/hantu yang tidak memiliki harga entry & exit riil (> 0)
+    if (entryPrice <= 0 || exitPrice <= 0) {
+      return null;
+    }
+
+    const rawSide = String(tr.type ?? tr.side ?? tr.direction ?? tr.action ?? tr.dir ?? '').toUpperCase();
+    if (!rawSide.includes('BUY') && !rawSide.includes('SELL') && rawSide !== 'LONG' && rawSide !== 'SHORT') {
+      return null;
+    }
     const isSell = rawSide.includes('SELL') || rawSide === 'SHORT';
     const type = isSell ? 'SELL' : 'BUY';
 
     const lotRaw = Number(tr.lot ?? tr.lots ?? tr.volume ?? tr.size ?? 0.1);
     const lot = Number.isFinite(lotRaw) && lotRaw > 0 ? lotRaw : 0.1;
 
-    const entryPxRaw = Number(tr.entryPrice ?? tr.openPrice ?? tr.entry ?? tr.open ?? tr.price ?? tr.open_price ?? 0);
-    const exitPxRaw = Number(tr.exitPrice ?? tr.closePrice ?? tr.exit ?? tr.close ?? tr.close_price ?? 0);
-    const entryPrice = Number.isFinite(entryPxRaw) ? entryPxRaw : 0;
-    const exitPrice = Number.isFinite(exitPxRaw) ? exitPxRaw : 0;
-
-    const rawEntryTime = tr.entryTime ?? tr.openTime ?? tr.entryTimeStr ?? tr.openTimeStr ?? tr.openedAt ?? tr.openDate ?? tr.time ?? tr.date ?? tr.timestamp ?? null;
+    const rawEntryTime = tr.entryTime ?? tr.openTime ?? tr.entryTimeStr ?? tr.openTimeStr ?? tr.openedAt ?? tr.openDate ?? tr.time ?? tr.date ?? null;
     const rawExitTime = tr.exitTime ?? tr.closeTime ?? tr.exitTimeStr ?? tr.closeTimeStr ?? tr.closedAt ?? tr.closeDate ?? null;
 
-    let entrySec = parseEpochSecSafe(rawEntryTime);
-    let exitSec = parseEpochSecSafe(rawExitTime);
-
-    // Jika waktu entry belum ada tapi candle aktif tersedia di memori, ambil waktu candle aktif
-    if (!entrySec && typeof allCandles !== 'undefined' && Array.isArray(allCandles) && allCandles.length > 0) {
-      const ci = (typeof currentIndex !== 'undefined' && allCandles[currentIndex]) ? currentIndex : allCandles.length - 1;
-      const c = allCandles[ci];
-      if (c) entrySec = parseEpochSecSafe(c.time ?? c.timestamp ?? c.t);
-    }
+    const entrySec = parseEpochSecSafe(rawEntryTime);
+    const exitSec = parseEpochSecSafe(rawExitTime);
 
     const entryTime = (typeof rawEntryTime === 'string' && rawEntryTime.includes('WIB'))
       ? rawEntryTime
@@ -1777,11 +1779,7 @@ window.__XAU_SIM_BRIDGE__ = {
 
     let pips = Number(tr.pips ?? tr.netPips ?? tr.pip ?? tr.points);
     if (!Number.isFinite(pips)) {
-      if (entryPrice > 0 && exitPrice > 0) {
-        pips = isSell ? (entryPrice - exitPrice) * 10 : (exitPrice - entryPrice) * 10;
-      } else {
-        pips = 0;
-      }
+      pips = isSell ? (entryPrice - exitPrice) * 10 : (exitPrice - entryPrice) * 10;
     }
 
     let pnl = Number(tr.pnl ?? tr.profit ?? tr.netPnl ?? tr.netProfit);
@@ -1796,11 +1794,6 @@ window.__XAU_SIM_BRIDGE__ = {
       } else {
         bars = 1;
       }
-    }
-
-    // Filter baris hantu/korup (harga 0, pnl 0, tanpa waktu entry)
-    if (entryPrice === 0 && exitPrice === 0 && pnl === 0 && entryTime === '-') {
-      return null;
     }
 
     return {
@@ -1821,12 +1814,40 @@ window.__XAU_SIM_BRIDGE__ = {
     };
   };
 
+  // Bersihkan seluruh sesi di localStorage dari transaksi korup (Entry 0.00 / Exit 0.00) saat halaman dimuat
+  function sanitizeAllStoredSessions() {
+    try {
+      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      if (!rawList) return;
+      const list = JSON.parse(rawList);
+      if (!Array.isArray(list)) return;
+      let changed = false;
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const origArr = Array.isArray(s.closedTrades) ? s.closedTrades : [];
+        const cleanArr = origArr.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
+        if (cleanArr.length !== origArr.length) {
+          changed = true;
+          const initBal = Number(s.initialBalance) || 10000;
+          const netPnl = cleanArr.reduce((acc, t) => acc + (Number(t.pnl) || 0), 0);
+          s.closedTrades = cleanArr;
+          s.balance = cleanArr.length > 0 ? (initBal + netPnl) : initBal;
+        }
+      }
+      if (changed) {
+        localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+      }
+    } catch (_) {}
+  }
+  sanitizeAllStoredSessions();
+
   window.__READ_CORE_MEMORY_TRADES__ = function () {
-    for (let i = 0; i < CORE_TRADE_ARRAYS.length; i++) {
+    for (let i = 0; i < REAL_TRADE_VARS.length; i++) {
       try {
-        const arr = eval(CORE_TRADE_ARRAYS[i]);
+        const arr = eval(REAL_TRADE_VARS[i]);
         if (Array.isArray(arr) && arr.length > 0) {
-          return arr.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
+          const clean = arr.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
+          if (clean.length > 0) return clean;
         }
       } catch (_) {}
     }
@@ -1834,11 +1855,9 @@ window.__XAU_SIM_BRIDGE__ = {
   };
 
   window.__GET_LIVE_SESSION_TRADES__ = function () {
-    // 1. Prioritaskan memori live core.js jika tidak sedang proses perpindahan sesi
-    if (!window.__IS_APPLYING_SESSION__) {
+    if (!window.__IS_APPLYING_SESSION__ && !window.__IS_CLEARING_JOURNAL__) {
       const liveMem = window.__READ_CORE_MEMORY_TRADES__();
       if (liveMem.length > 0) {
-        // Sinkronkan langsung ke sesi aktif di localStorage agar tidak pernah tertinggal
         try {
           const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
           const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
@@ -1858,7 +1877,6 @@ window.__XAU_SIM_BRIDGE__ = {
       }
     }
 
-    // 2. Jika memori core.js kosong (mis. baru pindah sesi), baca dari sesi aktif di localStorage
     try {
       const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
       const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
@@ -1874,12 +1892,89 @@ window.__XAU_SIM_BRIDGE__ = {
     return [];
   };
 
-  // Kaitkan renderReplayState di core.js agar setiap tutup posisi BUY/SELL langsung memperbarui jurnal & analitik
+  // Fungsi Hapus Jurnal Terisolasi untuk Sesi Aktif
+  window.__CLEAR_ACTIVE_SESSION_JOURNAL__ = function (skipConfirm) {
+    if (!skipConfirm && !window.confirm('Hapus semua transaksi tertutup pada jurnal sesi aktif ini?')) {
+      return false;
+    }
+    window.__IS_CLEARING_JOURNAL__ = true;
+    try {
+      // 1. Kosongkan semua variabel array transaksi di memori core.js
+      for (let i = 0; i < REAL_TRADE_VARS.length; i++) {
+        try {
+          const arr = eval(REAL_TRADE_VARS[i]);
+          if (Array.isArray(arr)) arr.length = 0;
+        } catch (_) {}
+      }
+
+      // 2. Kosongkan closedTrades & reset balance = initialBalance pada sesi aktif di localStorage
+      let initBal = (typeof initialBalance !== 'undefined') ? (Number(initialBalance) || 10000) : 10000;
+      try {
+        const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+        const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+        if (rawList) {
+          const list = JSON.parse(rawList);
+          const idx = list.findIndex((s) => s.id === activeId);
+          if (idx !== -1) {
+            initBal = Number(list[idx].initialBalance) || initBal;
+            list[idx].closedTrades = [];
+            list[idx].balance = initBal;
+            localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+          }
+        }
+        // Bersihkan juga key jurnal global lama
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && /journal|closed.?trade|trade.?history/i.test(k) && k !== 'xau_replay_isolated_sessions_v1') {
+            localStorage.setItem(k, '[]');
+          }
+        }
+      } catch (_) {}
+
+      if (typeof balance !== 'undefined') balance = initBal;
+
+      // 3. Perbarui label dropdown sesi agar langsung berubah menjadi (0 Trade)
+      const sel = document.querySelector('select');
+      if (sel && sel.options && sel.selectedIndex >= 0) {
+        const opt = sel.options[sel.selectedIndex];
+        if (opt && opt.textContent) {
+          opt.textContent = opt.textContent.replace(/\(\d+\s*Trade\)/i, '(0 Trade)');
+        }
+      }
+
+      // 4. Perbarui tabel jurnal, analitik Myfxbook, 3-News, dan tampilan replay
+      if (typeof window.__ENFORCE_JOURNAL_DOM__ === 'function') {
+        try { window.__ENFORCE_JOURNAL_DOM__([]); } catch (_) {}
+      }
+      if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
+        try { window.__SYNC_ISOLATED_ANALYTICS__(initBal, []); } catch (_) {}
+      }
+      if (typeof renderReplayState === 'function') {
+        try { renderReplayState(); } catch (_) {}
+      }
+    } finally {
+      setTimeout(() => { window.__IS_CLEARING_JOURNAL__ = false; }, 500);
+    }
+    return true;
+  };
+
+  // Pasang event listener delegasi (capture) khusus tombol 'Hapus Jurnal' agar 100% responsif
+  document.addEventListener('click', function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!btn) return;
+    const txt = (btn.textContent || '').trim();
+    if (/hapus\s*jurnal/i.test(txt)) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      window.__CLEAR_ACTIVE_SESSION_JOURNAL__(false);
+    }
+  }, true);
+
   if (typeof renderReplayState === 'function' && !renderReplayState.__patchedLiveSync) {
     const origRenderReplayState = renderReplayState;
     renderReplayState = function () {
       const res = origRenderReplayState.apply(this, arguments);
-      if (!window.__IS_APPLYING_SESSION__) {
+      if (!window.__IS_APPLYING_SESSION__ && !window.__IS_CLEARING_JOURNAL__) {
         const trades = window.__GET_LIVE_SESSION_TRADES__();
         if (typeof window.__ENFORCE_JOURNAL_DOM__ === 'function') {
           try { window.__ENFORCE_JOURNAL_DOM__(trades); } catch (_) {}
