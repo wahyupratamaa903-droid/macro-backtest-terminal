@@ -30,7 +30,7 @@ function __extractOhlcBounds(req) {
   const eRaw = q.end ?? q.to ?? q.endDate ?? q.end_date ?? q.endSec ?? q.endTs ?? q.endMs;
   const startSec = (q.startYear && /^\d{4}$/.test(String(q.startYear).trim()))
     ? Math.floor(Date.parse(`${String(q.startYear).trim()}-01-01T00:00:00Z`) / 1000)
-    : __parseOhlcSec(sRaw, 1259625600);
+    : __parseOhlcSec(sRaw, 1256947200);
   const endSec = (q.endYear && /^\d{4}$/.test(String(q.endYear).trim()))
     ? Math.floor(Date.parse(`${String(q.endYear).trim()}-12-31T23:59:59Z`) / 1000)
     : (__parseOhlcSec(eRaw, 1893456000) + 86399);
@@ -71,14 +71,14 @@ function __mergeArchiveIntoOhlcPayload(payload, req) {
     for (let i = 0; i < XAU_H4_2010_2019.length; i++) {
       const r = XAU_H4_2010_2019[i];
       const t = Number(r[0]);
-      if (t >= startSec && t <= endSec) {
+      if (t >= (startSec - 45 * 86400) && t <= endSec) {
         map.set(t, __shapeArchiveBar(r, sample));
       }
     }
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const t = __barTimeSec(c);
-      if (t >= startSec && t <= endSec) {
+      if (t >= (startSec - 45 * 86400) && t <= endSec) {
         map.set(t, c);
       }
     }
