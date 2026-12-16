@@ -324,7 +324,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=1800');
 
-  const startYear = Math.max(2015, parseInt(req.query.startYear || '2020', 10));
+  const startYear = Math.max(2010, parseInt(req.query.startYear || '2020', 10));
   const endYear = Math.min(2026, parseInt(req.query.endYear || '2026', 10));
   const indicatorFilter = (req.query.indicator || 'ALL').toString().toUpperCase();
   const compareMode = (req.query.compareMode || 'PREVIOUS').toString().toUpperCase() === 'FORECAST' ? 'FORECAST' : 'PREVIOUS';
@@ -336,7 +336,7 @@ export default async function handler(req, res) {
 
   try {
     const years = [];
-    const fetchStart = Math.max(2015, startYear - 1);
+    const fetchStart = Math.max(2010, startYear - 1);
     for (let y = fetchStart; y <= endYear; y++) years.push(y);
 
     const [ffSettled, fxsSettled, tvSettled, candles] = await Promise.all([
