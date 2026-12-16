@@ -1,10 +1,10 @@
 {
-  "lockedAt": "2026-12-16T08:59:42.287Z",
+  "lockedAt": "2026-12-16T09:06:23.377Z",
   "files": {
     "api/_data/ff-verified-2007-2025.json": "3f22278f16557b6d5aef98db929ee806df3ea6d9dff482fa632f551c306788be",
     "api/_lib/forexfactory-archive.js": "01685fd4b6781ccce043f96979fa2ae9c82d408ec03a68aefe57f23211dcd71a",
     "api/_lib/classifier.js": "ea40bf23d54bb417a578f5e823126655ad2207ff86f1a6cc760c83d2f4ec91e1",
     "api/history.js": "cf972f5a8c68c0390fefd9437c3eac75c3f59514fbbe5857dbe6bce10734dcb9",
-    "api/xau-strategy.js": "7904c6dfba3d8dd0f9422f6a880bf8a0953fc4b4a8d06b69602c09c41d14e0b1"
+    "api/xau-strategy.js": "fe4b6fbc57ce8e9e240375cd8c5f946190086ac696de21d0dc868f5d66b8c331"
   }
 }

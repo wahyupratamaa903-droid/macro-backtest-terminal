@@ -19,7 +19,7 @@ window.__GET_INITIAL_SAVED_RANGE__ = function () {
     const list = sesRaw ? JSON.parse(sesRaw) : [];
     const ses = Array.isArray(list) ? list.find((item) => item.id === activeId) : null;
     if (ses) {
-      if (ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2010-01-01') {
+      if (ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2009-12-25') {
         const s = ses.appliedStartIso.split('-');
         const e = ses.appliedEndIso.split('-');
         return {
@@ -181,7 +181,7 @@ const INITIAL_BALANCE = 10000;
         btn.onclick = () => {
           const val = btn.dataset.presetYr;
           if (val === 'ALL') {
-            tempStartIso = '2010-01-01';
+            tempStartIso = '2009-12-25';
             tempEndIso = TODAY_ISO;
             leftViewYear = 2020; leftViewMonth = 0;
             rightViewYear = 2026; rightViewMonth = 11;
