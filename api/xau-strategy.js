@@ -1,6 +1,67 @@
 import { applyAutoBreakEvenToSimulation } from './_lib/strategy-engine.js';
 import { XAU_H4_2010_2019 } from './_lib/xau-archive-2010-2019.js';
 
+function __fmtWibStr(openSec) {
+  const d = new Date((Number(openSec) + 7 * 3600) * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} WIB`;
+}
+
+function __ensureStratCandles2010(rawResult, startYear, endYear) {
+  const sYr = Math.max(2010, Number(startYear) || 2010);
+  const eYr = Math.min(2026, Number(endYear) || 2026);
+  const minSec = Math.floor(Date.UTC(sYr - 1, 10, 1) / 1000);
+  const maxSec = Math.floor(Date.UTC(eYr, 11, 31, 23, 59, 59) / 1000);
+
+  const list = Array.isArray(rawResult)
+    ? rawResult
+    : (rawResult && Array.isArray(rawResult.candles) ? rawResult.candles : []);
+
+  const byOpenSec = new Map();
+
+  for (let i = 0; i < XAU_H4_2010_2019.length; i++) {
+    const r = XAU_H4_2010_2019[i];
+    const openSec = Number(r[0]);
+    if (openSec >= minSec && openSec <= maxSec) {
+      const openMs = openSec * 1000;
+      const closeSec = openSec + 4 * 3600;
+      byOpenSec.set(openSec, {
+        openTime: openMs,
+        closeTime: closeSec * 1000,
+        timeWibSec: openSec + 7 * 3600,
+        openWIB: __fmtWibStr(openSec),
+        closeWIB: __fmtWibStr(closeSec),
+        open: Number(r[1]),
+        high: Number(r[2]),
+        low: Number(r[3]),
+        close: Number(r[4]),
+        timeframe: 'H4',
+        feed: 'Static XAUUSD H4 Archive (2010-2019)',
+        time: openSec
+      });
+    }
+  }
+
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (!c) continue;
+    const openSec = c.openTime
+      ? Math.floor(Number(c.openTime) / 1000)
+      : (c.timeWibSec ? Number(c.timeWibSec) - 7 * 3600 : Number(c.time || 0));
+    if (openSec >= minSec && openSec <= maxSec) {
+      byOpenSec.set(openSec, Object.assign({}, c, {
+        openTime: c.openTime || openSec * 1000,
+        closeTime: c.closeTime || (openSec + 4 * 3600) * 1000,
+        timeWibSec: c.timeWibSec || (openSec + 7 * 3600),
+        time: openSec
+      }));
+    }
+  }
+
+  return Array.from(byOpenSec.values()).sort((a, b) => a.openTime - b.openTime);
+}
+
+
 function __parseOhlcSec(val, fallback) {
   if (val === undefined || val === null || val === '') return fallback;
   if (typeof val === 'number' && Number.isFinite(val)) {
@@ -343,7 +404,7 @@ export default async function handler(req, res) {
       fetchForexFactoryEvents(fetchStart, endYear),
       Promise.allSettled(years.map(y => fetchFxStreetYear(y))),
       Promise.allSettled(years.map(y => fetchTradingViewYear(y))),
-      fetchXauCandles(startYear, endYear)
+      fetchXauCandles(startYear, endYear).then((c) => __ensureStratCandles2010(c, startYear, endYear))
     ]);
 
     const fxsEvents = fxsSettled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);

@@ -216,18 +216,21 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
   if (typeof XAU_H4_2010_2019 !== 'undefined' && Array.isArray(XAU_H4_2010_2019)) {
     for (let i = 0; i < XAU_H4_2010_2019.length; i++) {
       const r = XAU_H4_2010_2019[i];
-      const tSec = __normSec(r[0]);
-      if (tSec > 0) {
-        candleMap.set(tSec, { time: tSec, open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]) });
+      const openSec = __normSec(r[0]);
+      if (openSec > 0) {
+        const wibSec = openSec + 7 * 3600;
+        candleMap.set(wibSec, { time: wibSec, open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]) });
       }
     }
   }
   for (let i = 0; i < rawCandles.length; i++) {
     const c = rawCandles[i];
     if (!c) continue;
-    const tSec = __normSec(c.time ?? c.timestamp);
-    if (tSec > 0) {
-      candleMap.set(tSec, { time: tSec, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) });
+    const wibSec = c.timeWibSec
+      ? __normSec(c.timeWibSec)
+      : (c.openTime ? __normSec(c.openTime) + 7 * 3600 : __normSec(c.time ?? c.timestamp));
+    if (wibSec > 0) {
+      candleMap.set(wibSec, { time: wibSec, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) });
     }
   }
   const candles = Array.from(candleMap.values()).sort((a, b) => a.time - b.time);
