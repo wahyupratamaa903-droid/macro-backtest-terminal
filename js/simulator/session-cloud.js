@@ -755,95 +755,306 @@
 })();
 
 
-// === PERIOD RANGE PERSISTENCE LOCK (ANTI-RESET SAAT REFRESH) ===
+// === PERIOD RANGE PERSISTENCE LOCK V2 (PER-SESSION + ANTI-OVERWRITE) ===
 (function () {
-  function findPeriodSelect() {
-    const selects = document.querySelectorAll('select');
-    for (const sel of selects) {
-      for (const opt of sel.options) {
-        if (/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(opt.textContent || '') ||
-            /\d{4}-\d{2}-\d{2}/.test(opt.value || '')) {
-          return sel;
-        }
-      }
+  const LOCK_STORAGE_KEY = 'xau_session_period_lock_v1';
+  let isEnforcingPeriod = false;
+  let lastUserPeriodInteractTs = 0;
+
+  function readPeriodLocks() {
+    try {
+      const raw = localStorage.getItem(LOCK_STORAGE_KEY);
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === 'object') ? obj : {};
+    } catch (_) {
+      return {};
     }
-    return null;
   }
 
-  function saveSelectedPeriodToActiveSession(sel) {
-    if (!sel || window.__IS_RESTORING_PERIOD__) return;
+  function writePeriodLock(sessionId, patch) {
+    if (!sessionId) return;
     try {
-      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
-      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
-      if (!rawList || !activeId) return;
-      const list = JSON.parse(rawList);
-      const idx = list.findIndex((s) => s.id === activeId);
-      if (idx === -1) return;
-
-      const optText = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent.trim() : '';
-      list[idx].savedPeriodValue = sel.value;
-      list[idx].savedPeriodLabel = optText;
-      localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+      const all = readPeriodLocks();
+      all[sessionId] = { ...(all[sessionId] || {}), ...patch, updatedAt: Date.now() };
+      localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify(all));
     } catch (_) {}
   }
 
-  function restoreSavedPeriodForActiveSession() {
-    const sel = findPeriodSelect();
-    if (!sel) return;
+  function getActiveSessionInfo() {
+    try {
+      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+      const list = rawList ? JSON.parse(rawList) : [];
+      const ses = Array.isArray(list) ? list.find((s) => s.id === activeId) : null;
+      return { activeId, list, ses };
+    } catch (_) {
+      return { activeId: null, list: [], ses: null };
+    }
+  }
 
-    if (!sel.__periodLockBound) {
-      sel.__periodLockBound = true;
-      sel.addEventListener('change', () => saveSelectedPeriodToActiveSession(sel));
+  function findPeriodControls() {
+    let periodCard = null;
+    const allEls = document.querySelectorAll('.card, section, div');
+    for (const el of allEls) {
+      const txt = el.textContent || '';
+      if (txt.includes('RENTANG PERIODE') && el.querySelector('select')) {
+        if (!periodCard || txt.length < (periodCard.textContent || '').length) {
+          periodCard = el;
+        }
+      }
+    }
+
+    let periodSelect = periodCard ? periodCard.querySelector('select') : null;
+    if (!periodSelect) {
+      const selects = document.querySelectorAll('select');
+      for (const sel of selects) {
+        for (const opt of sel.options) {
+          if (/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(opt.textContent || '') ||
+              /\d{4}-\d{2}-\d{2}/.test(opt.value || '')) {
+            periodSelect = sel;
+            periodCard = sel.closest('.card') || sel.parentElement;
+            break;
+          }
+        }
+        if (periodSelect) break;
+      }
+    }
+
+    const dateInputs = periodCard
+      ? Array.from(periodCard.querySelectorAll('input[type="date"], input[id*="date" i], input[id*="start" i], input[id*="end" i]'))
+      : [];
+
+    const applyBtn = periodCard
+      ? Array.from(periodCard.querySelectorAll('button')).find((b) => /terapkan|apply|muat|load|filter/i.test(b.textContent || ''))
+      : null;
+
+    return { periodCard, periodSelect, dateInputs, applyBtn };
+  }
+
+  function captureUserPeriodSelection() {
+    if (isEnforcingPeriod) return;
+    const { periodSelect, dateInputs } = findPeriodControls();
+    if (!periodSelect || periodSelect.options.length === 0) return;
+
+    const { activeId, list, ses } = getActiveSessionInfo();
+    if (!activeId) return;
+
+    const opt = periodSelect.options[periodSelect.selectedIndex];
+    const value = periodSelect.value;
+    const label = opt ? opt.textContent.trim() : '';
+    const savedInputs = dateInputs.map((inp, idx) => ({
+      idx,
+      id: inp.id || '',
+      name: inp.name || '',
+      value: inp.value || ''
+    }));
+
+    writePeriodLock(activeId, { value, label, savedInputs });
+
+    if (ses && Array.isArray(list)) {
+      ses.savedPeriodValue = value;
+      ses.savedPeriodLabel = label;
+      ses.savedDateInputs = savedInputs;
+      try {
+        localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+      } catch (_) {}
+    }
+  }
+
+  function bindPeriodListeners() {
+    const { periodSelect, dateInputs, applyBtn } = findPeriodControls();
+    if (periodSelect && !periodSelect.__periodLockV2Bound) {
+      periodSelect.__periodLockV2Bound = true;
+
+      const markUser = () => { lastUserPeriodInteractTs = Date.now(); };
+      periodSelect.addEventListener('pointerdown', markUser, true);
+      periodSelect.addEventListener('touchstart', markUser, true);
+      periodSelect.addEventListener('keydown', markUser, true);
+
+      periodSelect.addEventListener('change', function (ev) {
+        if (isEnforcingPeriod) return;
+        if (ev.isTrusted || (Date.now() - lastUserPeriodInteractTs < 3000)) {
+          captureUserPeriodSelection();
+        }
+      });
+
       if (window.MutationObserver) {
-        const optObs = new MutationObserver(() => {
-          if (!window.__IS_RESTORING_PERIOD__) {
-            setTimeout(restoreSavedPeriodForActiveSession, 80);
+        const obs = new MutationObserver(() => {
+          if (!isEnforcingPeriod) {
+            setTimeout(enforceLockedPeriod, 60);
           }
         });
-        optObs.observe(sel, { childList: true });
+        obs.observe(periodSelect, { childList: true });
       }
     }
 
-    try {
-      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
-      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
-      if (!rawList || !activeId) return;
-      const list = JSON.parse(rawList);
-      const ses = list.find((s) => s.id === activeId);
-      if (!ses) return;
+    for (const inp of dateInputs) {
+      if (!inp.__dateLockV2Bound) {
+        inp.__dateLockV2Bound = true;
+        const markUser = () => { lastUserPeriodInteractTs = Date.now(); };
+        inp.addEventListener('pointerdown', markUser, true);
+        inp.addEventListener('touchstart', markUser, true);
+        inp.addEventListener('keydown', markUser, true);
+        inp.addEventListener('change', function (ev) {
+          if (!isEnforcingPeriod && (ev.isTrusted || (Date.now() - lastUserPeriodInteractTs < 3000))) {
+            captureUserPeriodSelection();
+          }
+        });
+      }
+    }
 
-      let targetIdx = -1;
-      if (ses.savedPeriodValue) {
-        targetIdx = Array.from(sel.options).findIndex((o) => o.value === ses.savedPeriodValue);
-      }
-      if (targetIdx === -1 && ses.savedPeriodLabel) {
-        targetIdx = Array.from(sel.options).findIndex((o) => o.textContent.trim() === ses.savedPeriodLabel);
-      }
-      if (targetIdx === -1 && ses.name) {
-        const yearMatch = String(ses.name).match(/\b(20\d{2})\b/);
-        if (yearMatch) {
-          const yr = yearMatch[1];
-          targetIdx = Array.from(sel.options).findIndex((o) => (o.value + ' ' + o.textContent).includes(yr));
+    if (applyBtn && !applyBtn.__applyLockV2Bound) {
+      applyBtn.__applyLockV2Bound = true;
+      applyBtn.addEventListener('click', function (ev) {
+        if (!isEnforcingPeriod && ev.isTrusted) {
+          captureUserPeriodSelection();
+        }
+      }, true);
+    }
+
+    // Pantau perpindahan sesi di dropdown sesi agar langsung memuat periode milik sesi tersebut
+    const allSelects = document.querySelectorAll('select');
+    for (const sel of allSelects) {
+      if (sel !== periodSelect && !sel.__sessionSwitchPeriodBound) {
+        const hasSessionOpts = Array.from(sel.options).some((o) => /\(\d+\s*Trade\)/i.test(o.textContent || ''));
+        if (hasSessionOpts) {
+          sel.__sessionSwitchPeriodBound = true;
+          sel.addEventListener('change', () => {
+            setTimeout(enforceLockedPeriod, 150);
+            setTimeout(enforceLockedPeriod, 650);
+          });
         }
       }
-
-      if (targetIdx !== -1 && sel.selectedIndex !== targetIdx) {
-        window.__IS_RESTORING_PERIOD__ = true;
-        try {
-          sel.selectedIndex = targetIdx;
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-        } finally {
-          setTimeout(() => { window.__IS_RESTORING_PERIOD__ = false; }, 350);
-        }
-      }
-    } catch (_) {}
-
-    if (typeof window.__SANITIZE_ALL_SESSIONS_NOW__ === 'function') {
-      window.__SANITIZE_ALL_SESSIONS_NOW__();
     }
   }
 
-  setTimeout(restoreSavedPeriodForActiveSession, 300);
-  setTimeout(restoreSavedPeriodForActiveSession, 1000);
-  setTimeout(restoreSavedPeriodForActiveSession, 2200);
+  function isoToDmy(isoStr) {
+    const m = String(isoStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+  }
+
+  function enforceLockedPeriod() {
+    bindPeriodListeners();
+    if (isEnforcingPeriod) return;
+    // Jangan ganggu jika pengguna baru saja memilih tanggal secara manual
+    if (Date.now() - lastUserPeriodInteractTs < 2000) return;
+
+    const { periodSelect, dateInputs, applyBtn } = findPeriodControls();
+    if (!periodSelect || periodSelect.options.length === 0) return;
+
+    const { activeId, ses } = getActiveSessionInfo();
+    if (!activeId) return;
+
+    const locks = readPeriodLocks();
+    const lock = locks[activeId] || null;
+
+    const targetValue = (lock && lock.value) || (ses && ses.savedPeriodValue) || '';
+    const targetLabel = (lock && lock.label) || (ses && ses.savedPeriodLabel) || '';
+    const savedInputs = (lock && Array.isArray(lock.savedInputs))
+      ? lock.savedInputs
+      : ((ses && Array.isArray(ses.savedDateInputs)) ? ses.savedDateInputs : []);
+
+    const opts = Array.from(periodSelect.options);
+    let targetIdx = -1;
+
+    if (targetValue) {
+      targetIdx = opts.findIndex((o) => o.value === targetValue);
+    }
+    if (targetIdx === -1 && targetLabel) {
+      targetIdx = opts.findIndex((o) => o.textContent.trim() === targetLabel);
+    }
+    if (targetIdx === -1 && ses && ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2020-01-01') {
+      const startDmy = isoToDmy(ses.appliedStartIso);
+      const endDmy = isoToDmy(ses.appliedEndIso);
+      targetIdx = opts.findIndex((o) => {
+        const hay = `${o.value} ${o.textContent}`;
+        return (hay.includes(ses.appliedStartIso) && hay.includes(ses.appliedEndIso)) ||
+               (startDmy && endDmy && hay.includes(startDmy) && hay.includes(endDmy));
+      });
+    }
+    if (targetIdx === -1 && ses && ses.name) {
+      const yrMatch = String(ses.name).match(/\b(20\d{2})\b/);
+      if (yrMatch) {
+        const yr = yrMatch[1];
+        targetIdx = opts.findIndex((o) => `${o.value} ${o.textContent}`.includes(yr));
+      }
+    }
+
+    let needsSelectUpdate = (targetIdx !== -1 && periodSelect.selectedIndex !== targetIdx);
+    let needsInputUpdate = false;
+    if (savedInputs.length > 0 && dateInputs.length > 0) {
+      for (let i = 0; i < savedInputs.length; i++) {
+        const sv = savedInputs[i];
+        const targetInp = (sv.id && document.getElementById(sv.id)) || dateInputs[sv.idx];
+        if (targetInp && sv.value && targetInp.value !== sv.value) {
+          needsInputUpdate = true;
+          break;
+        }
+      }
+    }
+
+    if (!needsSelectUpdate && !needsInputUpdate) return;
+
+    isEnforcingPeriod = true;
+    try {
+      if (needsSelectUpdate) {
+        periodSelect.selectedIndex = targetIdx;
+        periodSelect.value = opts[targetIdx].value;
+        periodSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      if (savedInputs.length > 0) {
+        setTimeout(() => {
+          const refreshed = findPeriodControls();
+          let changedAnyInput = false;
+          for (let i = 0; i < savedInputs.length; i++) {
+            const sv = savedInputs[i];
+            const targetInp = (sv.id && document.getElementById(sv.id)) || refreshed.dateInputs[sv.idx];
+            if (targetInp && sv.value && targetInp.value !== sv.value) {
+              targetInp.value = sv.value;
+              targetInp.dispatchEvent(new Event('input', { bubbles: true }));
+              targetInp.dispatchEvent(new Event('change', { bubbles: true }));
+              changedAnyInput = true;
+            }
+          }
+          if (changedAnyInput && refreshed.applyBtn) {
+            refreshed.applyBtn.click();
+          }
+        }, 80);
+      }
+    } finally {
+      setTimeout(() => { isEnforcingPeriod = false; }, 300);
+    }
+  }
+
+  // Cegah reset setelah fetch selesai memuat data harga/sesi
+  if (typeof window.fetch === 'function' && !window.fetch.__periodGuardHooked) {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async function (input, init) {
+      const res = await origFetch(input, init);
+      try {
+        const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+        if (/\/api\/(backtest-prices|history|replay-sessions)/i.test(url)) {
+          setTimeout(enforceLockedPeriod, 120);
+          setTimeout(enforceLockedPeriod, 450);
+        }
+      } catch (_) {}
+      return res;
+    };
+    window.fetch.__periodGuardHooked = true;
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      enforceLockedPeriod();
+      setTimeout(enforceLockedPeriod, 350);
+      setTimeout(enforceLockedPeriod, 1100);
+      setTimeout(enforceLockedPeriod, 2400);
+    });
+  } else {
+    enforceLockedPeriod();
+    setTimeout(enforceLockedPeriod, 350);
+    setTimeout(enforceLockedPeriod, 1100);
+    setTimeout(enforceLockedPeriod, 2400);
+  }
 })();
