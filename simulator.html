@@ -1295,6 +1295,7 @@
     font-family: 'JetBrains Mono', monospace;
   }
 </style>
+<style id="auditCleanupStyles">#dbStatusBadge, .neon-badge { display: none !important; }</style>
 </head>
 <body>
   <header>
@@ -3657,12 +3658,11 @@ window.__XAU_SIM_BRIDGE__ = {
 
   function attachAnalyticsObserver() {
     const ddEl = document.getElementById('statDD');
-    const card = ddEl ? ddEl.closest('.card') : null;
-    if (card && window.MutationObserver) {
+    if (ddEl && window.MutationObserver) {
       const obs = new MutationObserver(() => {
         if (!isPatchingAnalytics) enforceIsolatedAnalytics();
       });
-      obs.observe(card, { childList: true, subtree: true, characterData: true });
+      obs.observe(ddEl, { childList: true, characterData: true });
     }
     enforceIsolatedAnalytics();
   }
@@ -3686,7 +3686,7 @@ window.__XAU_SIM_BRIDGE__ = {
   const pendingReqs = new Map();
   let lastWorkerLatencyMs = 0;
   let indexedCandleCount = 0;
-  let cacheStatusLabel = 'Init...';
+  let cacheStatusLabel = 'IndexedDB Ready';
   let stressSlippageMode = false;
   let demoSampleMode = false;
 
@@ -5016,10 +5016,14 @@ window.__XAU_SIM_BRIDGE__ = {
 
     const activeObj = sessionsStore.find((s) => s.id === activeSessionId);
     renderSessionSelectorUI();
+    if (activeObj) scheduleCloudAutoSave(activeObj);
     setTimeout(() => {
       bridgeApply(activeObj, false);
       renderSessionSelectorUI();
-    }, 550);
+      if (typeof applySelectedDateRange === 'function') {
+        try { applySelectedDateRange(false); } catch (_) {}
+      }
+    }, 1100);
   }
 
   if (document.readyState === 'loading') {
