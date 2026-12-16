@@ -1,5 +1,5 @@
 
-// === AUTOMATED BACKTEST ENGINE (BUILT ON MARKET REPLAY CHART & DATA PIPELINE) ===
+// === AUTOMATED BACKTEST ENGINE (FULL H4 CANDLE SYNC & 2010-2026 AUTO-LOADER) ===
 (function () {
   if (window.__xauAutoReplayEngineLoaded) return;
   window.__xauAutoReplayEngineLoaded = true;
@@ -7,95 +7,337 @@
   const hookState = {
     chart: null,
     candleSeries: null,
-    candles: [],
-    newsEvents: [],
+    candlesMap: new Map(), // key: timestampSec (sesuai axis chart), val: { time, open, high, low, close, isWibShifted }
+    newsMap: new Map(),    // key: unique event id/key, val: event object
+    chartIsWibShifted: null,
     priceLines: [],
     trades: [],
     activeTradeIdx: -1,
     autoPlayTimer: null,
-    isAutoPlaying: false
+    isAutoPlaying: false,
+    isLoadingData: false
   };
 
-  // A. Tangkap instance LightweightCharts & candlestick series milik Market Replay duplikat
-  function installChartHook() {
-    if (!window.LightweightCharts || window.LightweightCharts.__autoBtHooked) return;
-    const origCreateChart = window.LightweightCharts.createChart.bind(window.LightweightCharts);
-    window.LightweightCharts.__autoBtHooked = true;
+  function normSec(raw) {
+    if (raw === null || raw === undefined || raw === '') return 0;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+  }
 
-    window.LightweightCharts.createChart = function (container, options) {
+  function detectWibShiftFromSec(sec) {
+    // Candle H4 XAUUSD di terminal ini pada WIB buka jam 01, 05, 09, 13, 17, 21 (mod 4 == 1)
+    // Sedangkan pada UTC buka jam 18, 22, 02, 06, 10, 14 (mod 4 == 2)
+    const hr = new Date(sec * 1000).getUTCHours();
+    if (hr % 4 === 1) return true;
+    if (hr % 4 === 2) return false;
+    return null;
+  }
+
+  function ingestCandlesArray(arr, sourceHint = '') {
+    if (!Array.isArray(arr) || arr.length === 0) return 0;
+    let added = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      if (!item) continue;
+
+      let t = 0;
+      let o = NaN, h = NaN, l = NaN, c = NaN;
+      let shifted = null;
+
+      if (Array.isArray(item) && item.length >= 5) {
+        const rawSec = normSec(item[0]);
+        // Arsip statis [openSecUTC, o, h, l, c] -> samakan dengan axis chart jika chart memakai WIB-shifted
+        const useWib = hookState.chartIsWibShifted !== false;
+        t = useWib ? rawSec + 7 * 3600 : rawSec;
+        shifted = useWib;
+        o = Number(item[1]);
+        h = Number(item[2]);
+        l = Number(item[3]);
+        c = Number(item[4]);
+      } else if (typeof item === 'object') {
+        o = Number(item.open ?? item.o);
+        h = Number(item.high ?? item.h);
+        l = Number(item.low ?? item.l);
+        c = Number(item.close ?? item.c);
+
+        if (item.timeWibSec !== undefined && item.timeWibSec !== null) {
+          t = normSec(item.timeWibSec);
+          shifted = true;
+        } else if (item.time !== undefined && item.time !== null) {
+          t = normSec(item.time);
+          shifted = detectWibShiftFromSec(t);
+        } else if (item.openTime !== undefined && item.openTime !== null) {
+          const utcSec = normSec(item.openTime);
+          const useWib = hookState.chartIsWibShifted !== false;
+          t = useWib ? utcSec + 7 * 3600 : utcSec;
+          shifted = useWib;
+        } else if (item.timestamp !== undefined) {
+          t = normSec(item.timestamp);
+          shifted = detectWibShiftFromSec(t);
+        }
+      }
+
+      if (t > 1200000000 && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c)) {
+        if (hookState.chartIsWibShifted === null && shifted !== null) {
+          hookState.chartIsWibShifted = shifted;
+        }
+        hookState.candlesMap.set(t, { time: t, open: o, high: h, low: l, close: c });
+        added++;
+      }
+    }
+    if (added > 0) updateDetectedDataBadge();
+    return added;
+  }
+
+  function ingestNewsArray(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return 0;
+    let added = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const ev = arr[i];
+      if (!ev || typeof ev !== 'object') continue;
+      const title = String(ev.event || ev.title || ev.code || '');
+      const dateStr = String(ev.dateISO || ev.date || '');
+      if (!title && !dateStr) continue;
+      const key = ev.id || `${dateStr}_${ev.timeWIB || ''}_${ev.code || title}`;
+      hookState.newsMap.set(key, ev);
+      added++;
+    }
+    if (added > 0) updateDetectedDataBadge();
+    return added;
+  }
+
+  function inspectAndIngestPayload(payload, urlStr = '') {
+    if (!payload) return;
+    const candidates = [];
+    if (Array.isArray(payload)) {
+      candidates.push(payload);
+    } else if (typeof payload === 'object') {
+      for (const k of Object.keys(payload)) {
+        if (Array.isArray(payload[k]) && payload[k].length > 0) {
+          candidates.push(payload[k]);
+        }
+      }
+    }
+
+    for (const arr of candidates) {
+      const first = arr[0];
+      if (Array.isArray(first) && first.length >= 5 && Number(first[0]) > 1200000000) {
+        ingestCandlesArray(arr, urlStr);
+      } else if (first && typeof first === 'object') {
+        if (('open' in first && 'high' in first && 'low' in first && 'close' in first) || ('o' in first && 'c' in first)) {
+          ingestCandlesArray(arr, urlStr);
+        } else if ('actual' in first || 'actualNum' in first || 'dateISO' in first || 'timeWIB' in first || 'code' in first) {
+          ingestNewsArray(arr);
+        }
+      }
+    }
+  }
+
+  // A. Hook LightweightCharts sejak awal (mendukung v4 addCandlestickSeries & v5 addSeries)
+  function wrapChartLib(lib) {
+    if (!lib || lib.__autoBtHooked || typeof lib.createChart !== 'function') return lib;
+    lib.__autoBtHooked = true;
+    const origCreateChart = lib.createChart.bind(lib);
+
+    lib.createChart = function (container, options) {
       const chart = origCreateChart(container, options);
-      if (container && !container.id.startsWith('auto-eq-')) {
+      if (container && (!container.id || !container.id.startsWith('auto-eq-'))) {
         hookState.chart = chart;
-        const origAddCandle = chart.addCandlestickSeries.bind(chart);
-        chart.addCandlestickSeries = function (seriesOpts) {
-          const series = origAddCandle(seriesOpts);
+
+        const wrapSeries = (series) => {
+          if (!series || series.__autoBtSeriesWrapped) return series;
+          series.__autoBtSeriesWrapped = true;
           hookState.candleSeries = series;
-          const origSetData = series.setData.bind(series);
-          series.setData = function (data) {
-            if (Array.isArray(data) && data.length > 0) {
-              hookState.candles = data
-                .map((c) => ({
-                  time: Number(c.time),
-                  open: Number(c.open),
-                  high: Number(c.high),
-                  low: Number(c.low),
-                  close: Number(c.close)
-                }))
-                .filter((c) => Number.isFinite(c.time) && Number.isFinite(c.open))
-                .sort((a, b) => a.time - b.time);
-              updateDetectedDataBadge();
-            }
-            return origSetData(data);
-          };
+          if (typeof series.setData === 'function') {
+            const origSetData = series.setData.bind(series);
+            series.setData = function (data) {
+              if (Array.isArray(data) && data.length > 0) {
+                const sample = data[0];
+                if (sample && sample.time) {
+                  const s = detectWibShiftFromSec(normSec(sample.time));
+                  if (s !== null) hookState.chartIsWibShifted = s;
+                }
+                ingestCandlesArray(data, 'chart.setData');
+              }
+              return origSetData(data);
+            };
+          }
+          if (typeof series.update === 'function') {
+            const origUpdate = series.update.bind(series);
+            series.update = function (bar) {
+              if (bar && bar.time !== undefined) {
+                ingestCandlesArray([bar], 'chart.update');
+              }
+              return origUpdate(bar);
+            };
+          }
           return series;
         };
+
+        if (typeof chart.addCandlestickSeries === 'function') {
+          const origAddCandle = chart.addCandlestickSeries.bind(chart);
+          chart.addCandlestickSeries = function (opts) {
+            return wrapSeries(origAddCandle(opts));
+          };
+        }
+        if (typeof chart.addSeries === 'function') {
+          const origAddSeries = chart.addSeries.bind(chart);
+          chart.addSeries = function (seriesType, opts) {
+            const s = origAddSeries(seriesType, opts);
+            const typeName = String(seriesType?.name || seriesType || '').toLowerCase();
+            if (!hookState.candleSeries || typeName.includes('candlestick')) {
+              return wrapSeries(s);
+            }
+            return s;
+          };
+        }
       }
       return chart;
     };
+    return lib;
   }
-  installChartHook();
-  setInterval(installChartHook, 200);
 
-  // B. Tangkap data rilis berita makro dari endpoint Market Replay (/api/replay-news / /api/history)
+  if (window.LightweightCharts) {
+    wrapChartLib(window.LightweightCharts);
+  } else {
+    let _lwc = undefined;
+    try {
+      Object.defineProperty(window, 'LightweightCharts', {
+        configurable: true,
+        enumerable: true,
+        get() { return _lwc; },
+        set(val) { _lwc = wrapChartLib(val); }
+      });
+    } catch (_) {
+      setInterval(() => { if (window.LightweightCharts) wrapChartLib(window.LightweightCharts); }, 100);
+    }
+  }
+
+  // B. Hook universal window.fetch untuk menangkap semua candle & berita yang dimuat halaman
   const origFetch = window.fetch.bind(window);
   window.fetch = async function (input, init) {
     const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
     const resp = await origFetch(input, init);
-    if (urlStr.includes('/api/replay-news') || urlStr.includes('/api/history')) {
+    if (urlStr.includes('/api/') || urlStr.includes('.json')) {
       try {
         const cloned = resp.clone();
         const payload = await cloned.json();
-        const list = Array.isArray(payload)
-          ? payload
-          : (Array.isArray(payload.events) ? payload.events : (Array.isArray(payload.news) ? payload.news : (Array.isArray(payload.data) ? payload.data : [])));
-        if (list.length > 0) {
-          hookState.newsEvents = list;
-          updateDetectedDataBadge();
-        }
+        inspectAndIngestPayload(payload, urlStr);
       } catch (_) {}
     }
     return resp;
   };
 
+  function getSortedCandles() {
+    return Array.from(hookState.candlesMap.values()).sort((a, b) => a.time - b.time);
+  }
+
+  function getAllNews() {
+    return Array.from(hookState.newsMap.values());
+  }
+
+  function getRangeYearsFromUI() {
+    const preset = document.getElementById('auto-bt-period')?.value || 'ACTIVE';
+    if (preset === '2020') return { startYear: 2020, endYear: 2020, label: '2020' };
+    if (preset === '2020_2026') return { startYear: 2020, endYear: 2026, label: '2020–2026' };
+    if (preset === '2010_2019') return { startYear: 2010, endYear: 2019, label: '2010–2019' };
+    if (preset === '2010_2026') return { startYear: 2010, endYear: 2026, label: '2010–2026' };
+
+    // ACTIVE: baca dropdown rentang periode Market Replay di bagian atas jika ada
+    const selects = Array.from(document.querySelectorAll('select'));
+    for (const sel of selects) {
+      if (sel.id && sel.id.startsWith('auto-bt-')) continue;
+      const txt = sel.options?.[sel.selectedIndex]?.text || sel.value || '';
+      const yrs = txt.match(/20\d{2}/g);
+      if (yrs && yrs.length >= 1) {
+        const s = Number(yrs[0]);
+        const e = Number(yrs[yrs.length - 1]);
+        if (s >= 2010 && e <= 2026) {
+          return { startYear: Math.min(s, e), endYear: Math.max(s, e), label: `${Math.min(s, e)}–${Math.max(s, e)}` };
+        }
+      }
+    }
+    return { startYear: 2010, endYear: 2026, label: '2010–2026' };
+  }
+
+  // C. Auto-loader jika candle untuk rentang tahun yang diminta belum lengkap di memori
+  async function ensureDataLoaded(startYear, endYear) {
+    const statusEl = document.getElementById('auto-bt-data-status');
+    const needMinSec = Math.floor(Date.UTC(startYear, 0, 15) / 1000);
+    const needMaxSec = Math.floor(Date.UTC(endYear, 11, 15) / 1000);
+
+    const existing = getSortedCandles();
+    const hasStart = existing.some((c) => c.time <= needMinSec + 15 * 86400 && c.time >= needMinSec - 45 * 86400);
+    const hasEnd = existing.some((c) => c.time >= needMaxSec - 45 * 86400);
+
+    if (!hasStart || !hasEnd || existing.length < 100) {
+      hookState.isLoadingData = true;
+      if (statusEl) {
+        statusEl.textContent = `⏳ Mengunduh candle H4 & berita terverifikasi untuk periode ${startYear}–${endYear}...`;
+      }
+
+      const urlsToTry = [
+        `/api/backtest-prices?startYear=${startYear}&endYear=${endYear}&timeframe=H4`,
+        `/api/backtest-prices?from=${startYear}-01-01&to=${endYear}-12-31&timeframe=H4`
+      ];
+
+      if (startYear <= 2019) {
+        urlsToTry.push('/data/xauusd-h4-2010-2019.json');
+      }
+
+      for (const u of urlsToTry) {
+        try {
+          const r = await origFetch(u);
+          if (r.ok) {
+            const j = await r.json();
+            inspectAndIngestPayload(j, u);
+          }
+        } catch (_) {}
+      }
+
+      // Pastikan berita untuk rentang tahun tersebut juga terisi
+      if (getAllNews().length < 50) {
+        try {
+          const rn = await origFetch(`/api/replay-news?startYear=${startYear}&endYear=${endYear}`);
+          if (rn.ok) {
+            const jn = await rn.json();
+            inspectAndIngestPayload(jn, '/api/replay-news');
+          }
+        } catch (_) {}
+      }
+
+      hookState.isLoadingData = false;
+      updateDetectedDataBadge();
+    }
+  }
+
   function fmtWib(sec) {
     if (!sec || !Number.isFinite(Number(sec))) return '-';
-    const d = new Date((Number(sec) + 7 * 3600) * 1000);
+    // Jika chart memakai WIB-shifted epoch, tampilkan langsung tanpa +7h ganda
+    const offset = hookState.chartIsWibShifted === false ? 7 * 3600 : 0;
+    const d = new Date((Number(sec) + offset) * 1000);
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} WIB`;
   }
 
   function parseEventTimeSec(ev) {
     if (!ev) return 0;
-    const raw = ev.timeSec ?? ev.timestampSec ?? ev.newsCandleTimeSec ?? ev.timestamp ?? ev.time;
-    if (typeof raw === 'number' && Number.isFinite(raw)) {
-      return raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
-    }
+    const useWibShifted = hookState.chartIsWibShifted !== false;
+
     const dateStr = String(ev.dateISO || ev.date || '').trim();
     const timeStr = String(ev.timeWIB || ev.wib || '20:30').replace(/\s*WIB/i, '').trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       const hhmm = /^\d{1,2}:\d{2}$/.test(timeStr) ? timeStr.padStart(5, '0') : '20:30';
-      const ms = Date.parse(`${dateStr}T${hhmm}:00+07:00`);
+      const tz = useWibShifted ? 'Z' : '+07:00';
+      const ms = Date.parse(`${dateStr}T${hhmm}:00${tz}`);
       if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
+    }
+
+    const raw = ev.timeSec ?? ev.timestampSec ?? ev.newsCandleTimeSec ?? ev.timestamp ?? ev.time;
+    const sec = normSec(raw);
+    if (sec > 0) {
+      return useWibShifted ? sec + 7 * 3600 : sec;
     }
     return 0;
   }
@@ -118,8 +360,17 @@
 
   function updateDetectedDataBadge() {
     const el = document.getElementById('auto-bt-data-status');
-    if (el) {
-      el.textContent = `Sinkron Market Replay: ${hookState.candles.length.toLocaleString()} candle H4 • ${hookState.newsEvents.length} rilis berita terdeteksi`;
+    if (!el || hookState.isLoadingData) return;
+    const cList = getSortedCandles();
+    const nList = getAllNews();
+    if (cList.length > 0) {
+      const y1 = new Date(cList[0].time * 1000).getUTCFullYear();
+      const y2 = new Date(cList[cList.length - 1].time * 1000).getUTCFullYear();
+      el.textContent = `✅ Sinkron Data Penuh: ${cList.length.toLocaleString()} candle H4 (${y1}–${y2}) • ${nList.length} rilis berita terdeteksi`;
+      el.style.color = '#4ade80';
+    } else {
+      el.textContent = `⏳ Menunggu sinkronisasi candle H4 (${nList.length} berita siap)...`;
+      el.style.color = '#38bdf8';
     }
   }
 
@@ -193,139 +444,171 @@
     return ans;
   }
 
-  // C. Mesin Eksekusi Strategi Otomatis di atas Candle H4 & Berita Market Replay
-  function runAutomatedBacktest() {
-    const cfg = getConfig();
-    const candles = hookState.candles;
-    const allNews = hookState.newsEvents;
-
-    if (!candles.length || !allNews.length) {
-      alert('Data candle H4 atau berita periode ini belum selesai dimuat. Tunggu sebentar lalu klik Jalankan Otomatis lagi.');
-      return;
+  // D. Mesin Eksekusi Strategi Otomatis
+  async function runAutomatedBacktest() {
+    const btnRun = document.getElementById('btn-auto-bt-run');
+    if (btnRun) {
+      btnRun.disabled = true;
+      btnRun.textContent = '⏳ Memproses Simulasi...';
     }
 
-    const minCandleTime = candles[0].time;
-    const maxCandleTime = candles[candles.length - 1].time;
-    const pipSize = 0.1;
+    try {
+      const cfg = getConfig();
+      const range = getRangeYearsFromUI();
+      await ensureDataLoaded(range.startYear, range.endYear);
 
-    // Filter berita makro (NFP, CPI, FOMC) dalam rentang candle yang aktif di chart
-    const events = allNews
-      .map((ev) => {
-        const tSec = parseEventTimeSec(ev);
-        const code = classifyEventCode(ev);
-        return { raw: ev, tSec, code };
-      })
-      .filter((item) => ['NFP', 'CPI', 'FOMC'].includes(item.code))
-      .filter((item) => item.tSec >= minCandleTime && item.tSec <= maxCandleTime)
-      .filter((item) => cfg.catalyst === 'ALL' || item.code === cfg.catalyst)
-      .sort((a, b) => a.tSec - b.tSec);
+      const allCandles = getSortedCandles();
+      const allNews = getAllNews();
 
-    let lastResolvedBias = cfg.initialTrend;
-    const monthLossStreak = new Map();
-    const executedTrades = [];
-
-    for (let idx = 0; idx < events.length; idx++) {
-      const { raw: ev, tSec, code } = events[idx];
-      const act = parseNum(ev.actualNum ?? ev.actual);
-      const ref = parseNum(cfg.compareTo === 'FORECAST' ? (ev.forecastNum ?? ev.forecast) : (ev.previousNum ?? ev.previous));
-
-      // Logika fundamental XAUUSD: USD menguat (Actual > Ref) => Gold SELL; USD melemah (Actual < Ref) => Gold BUY
-      let bias = lastResolvedBias;
-      if (Number.isFinite(act) && Number.isFinite(ref) && act !== ref) {
-        bias = act > ref ? 'SELL' : 'BUY';
+      if (!allCandles.length || !allNews.length) {
+        alert('Data candle H4 atau jadwal berita belum tersedia. Pastikan koneksi internet aktif lalu coba klik Jalankan Otomatis lagi.');
+        return;
       }
 
-      // Opsional: Aturan Pantangan 2/3 Bulanan
-      const ym = String(ev.dateISO || '').slice(0, 7) || String(Math.floor(tSec / 2592000));
-      const prevFails = monthLossStreak.get(ym) || 0;
-      if (cfg.usePantangan && prevFails >= 2) {
-        bias = bias === 'BUY' ? 'SELL' : 'BUY';
+      const rangeStartSec = Math.floor(Date.UTC(range.startYear, 0, 1, 0, 0, 0) / 1000);
+      const rangeEndSec = Math.floor(Date.UTC(range.endYear, 11, 31, 23, 59, 59) / 1000);
+
+      // Ambil candle dari 15 hari sebelum rangeStartSec hingga akhir data agar posisi akhir tahun bisa tuntas dievaluasi
+      const simCandles = allCandles.filter((c) => c.time >= rangeStartSec - 15 * 86400);
+      if (!simCandles.length) {
+        alert(`Candle H4 untuk rentang ${range.label} belum ditemukan dalam arsip.`);
+        return;
       }
 
-      const newsCandleIdx = findCandleIndexAtOrAfter(candles, tSec - 4 * 3600);
-      if (newsCandleIdx < 0 || newsCandleIdx >= candles.length - 1) continue;
+      const minCandleTime = simCandles[0].time;
+      const maxCandleTime = simCandles[simCandles.length - 1].time;
+      const pipSize = 0.1;
 
-      let entryIdx = -1;
-      let entryPrice = 0;
+      const events = allNews
+        .map((ev) => ({
+          raw: ev,
+          tSec: parseEventTimeSec(ev),
+          code: classifyEventCode(ev)
+        }))
+        .filter((item) => ['NFP', 'CPI', 'FOMC'].includes(item.code))
+        .filter((item) => item.tSec >= rangeStartSec && item.tSec <= rangeEndSec)
+        .filter((item) => item.tSec >= minCandleTime && item.tSec <= maxCandleTime)
+        .filter((item) => cfg.catalyst === 'ALL' || item.code === cfg.catalyst)
+        .sort((a, b) => a.tSec - b.tSec);
 
-      if (cfg.entryMode === 'INSTANT') {
-        // Mode 1: Langsung entry saat rilis berita (identik dengan eksekusi manual di Market Replay)
-        const targetIdx = findCandleIndexAtOrAfter(candles, tSec);
-        entryIdx = targetIdx >= 0 ? targetIdx : newsCandleIdx;
-        entryPrice = candles[entryIdx].open;
-      } else {
-        // Mode 2: Konfirmasi 2-Tahap (Candle Impuls searah news + Close Pullback H4)
-        let impulseConfirmed = false;
-        const limitIdx = Math.min(candles.length - 1, newsCandleIdx + cfg.maxWait);
-        for (let k = newsCandleIdx; k <= limitIdx; k++) {
-          const bar = candles[k];
-          const isBull = bar.close > bar.open;
-          const isBear = bar.close < bar.open;
-          if (!impulseConfirmed) {
-            if ((bias === 'BUY' && isBull) || (bias === 'SELL' && isBear)) {
-              impulseConfirmed = true;
-            }
-          } else {
-            // Tunggu candle pullback berlawanan arah lalu entry pada open candle berikutnya
-            if ((bias === 'BUY' && isBear) || (bias === 'SELL' && isBull)) {
-              if (k + 1 < candles.length) {
-                entryIdx = k + 1;
-                entryPrice = candles[entryIdx].open;
+      let lastResolvedBias = cfg.initialTrend;
+      const monthLossStreak = new Map();
+      const executedTrades = [];
+
+      for (let idx = 0; idx < events.length; idx++) {
+        const { raw: ev, tSec, code } = events[idx];
+        const act = parseNum(ev.actualNum ?? ev.actual);
+        const ref = parseNum(cfg.compareTo === 'FORECAST' ? (ev.forecastNum ?? ev.forecast) : (ev.previousNum ?? ev.previous));
+
+        let bias = lastResolvedBias;
+        if (Number.isFinite(act) && Number.isFinite(ref) && act !== ref) {
+          bias = act > ref ? 'SELL' : 'BUY';
+        }
+
+        const ym = String(ev.dateISO || '').slice(0, 7) || String(Math.floor(tSec / 2592000));
+        const prevFails = monthLossStreak.get(ym) || 0;
+        if (cfg.usePantangan && prevFails >= 2) {
+          bias = bias === 'BUY' ? 'SELL' : 'BUY';
+        }
+
+        // Cari candle H4 yang sedang berjalan saat rilis berita (tSec berada di antara open dan open+4h)
+        const newsCandleIdx = findCandleIndexAtOrAfter(simCandles, tSec - 4 * 3600 + 1);
+        if (newsCandleIdx < 0 || newsCandleIdx >= simCandles.length - 1) continue;
+
+        let entryIdx = -1;
+        let entryPrice = 0;
+
+        if (cfg.entryMode === 'INSTANT') {
+          entryIdx = newsCandleIdx;
+          // Jika rilis tepat di pembukaan candle pakai open, jika di tengah candle H4 pakai harga saat rilis (pendekatan open/close)
+          entryPrice = simCandles[entryIdx].open;
+        } else {
+          let impulseConfirmed = false;
+          const limitIdx = Math.min(simCandles.length - 1, newsCandleIdx + cfg.maxWait);
+          for (let k = newsCandleIdx; k <= limitIdx; k++) {
+            const bar = simCandles[k];
+            const isBull = bar.close > bar.open;
+            const isBear = bar.close < bar.open;
+            if (!impulseConfirmed) {
+              if ((bias === 'BUY' && isBull) || (bias === 'SELL' && isBear)) {
+                impulseConfirmed = true;
               }
-              break;
+            } else {
+              if ((bias === 'BUY' && isBear) || (bias === 'SELL' && isBull)) {
+                if (k + 1 < simCandles.length) {
+                  entryIdx = k + 1;
+                  entryPrice = simCandles[entryIdx].open;
+                }
+                break;
+              }
             }
           }
         }
-      }
 
-      if (entryIdx < 0 || entryPrice <= 0) continue;
+        if (entryIdx < 0 || entryPrice <= 0) continue;
 
-      const isBuy = bias === 'BUY';
-      const riskDist = Number((cfg.slPips * pipSize).toFixed(2));
-      const rewardDist = Number((cfg.tpPips * pipSize).toFixed(2));
+        const isBuy = bias === 'BUY';
+        const riskDist = Number((cfg.slPips * pipSize).toFixed(2));
+        const rewardDist = Number((cfg.tpPips * pipSize).toFixed(2));
 
-      const origSlPrice = Number((isBuy ? entryPrice - riskDist : entryPrice + riskDist).toFixed(2));
-      const tpPrice = Number((isBuy ? entryPrice + rewardDist : entryPrice - rewardDist).toFixed(2));
-      const beTriggerPrice = Number((isBuy ? entryPrice + riskDist : entryPrice - riskDist).toFixed(2));
+        const origSlPrice = Number((isBuy ? entryPrice - riskDist : entryPrice + riskDist).toFixed(2));
+        const tpPrice = Number((isBuy ? entryPrice + rewardDist : entryPrice - rewardDist).toFixed(2));
+        const beTriggerPrice = Number((isBuy ? entryPrice + riskDist : entryPrice - riskDist).toFixed(2));
 
-      let currentSl = origSlPrice;
-      let beTriggered = false;
-      let beTime = null;
-      let outcome = 'OPEN';
-      let exitPrice = candles[candles.length - 1].close;
-      let exitTime = candles[candles.length - 1].time;
-      let durationBars = 1;
+        let currentSl = origSlPrice;
+        let beTriggered = false;
+        let beTime = null;
+        let outcome = 'OPEN';
+        let exitPrice = simCandles[simCandles.length - 1].close;
+        let exitTime = simCandles[simCandles.length - 1].time;
+        let durationBars = 1;
 
-      for (let m = entryIdx; m < candles.length; m++) {
-        const bar = candles[m];
-        durationBars = (m - entryIdx) + 1;
+        for (let m = entryIdx; m < simCandles.length; m++) {
+          const bar = simCandles[m];
+          durationBars = (m - entryIdx) + 1;
 
-        if (!beTriggered) {
-          const hitOrigSl = isBuy ? (bar.low <= origSlPrice) : (bar.high >= origSlPrice);
-          const hitBeLevel = cfg.autoBe && (isBuy ? (bar.high >= beTriggerPrice) : (bar.low <= beTriggerPrice));
-          const hitTpDirect = isBuy ? (bar.high >= tpPrice) : (bar.low <= tpPrice);
+          if (!beTriggered) {
+            const hitOrigSl = isBuy ? (bar.low <= origSlPrice) : (bar.high >= origSlPrice);
+            const hitBeLevel = cfg.autoBe && (isBuy ? (bar.high >= beTriggerPrice) : (bar.low <= beTriggerPrice));
+            const hitTpDirect = isBuy ? (bar.high >= tpPrice) : (bar.low <= tpPrice);
 
-          if (hitOrigSl && !hitBeLevel) {
-            outcome = 'LOSS';
-            exitPrice = origSlPrice;
-            exitTime = bar.time;
-            break;
-          }
-
-          if (hitOrigSl && hitBeLevel) {
-            const favorFirst = isBuy ? (bar.close >= bar.open) : (bar.close <= bar.open);
-            if (!favorFirst) {
+            if (hitOrigSl && !hitBeLevel) {
               outcome = 'LOSS';
               exitPrice = origSlPrice;
               exitTime = bar.time;
               break;
             }
-          }
 
-          if (hitBeLevel) {
-            beTriggered = true;
-            beTime = bar.time;
-            currentSl = entryPrice;
+            if (hitOrigSl && hitBeLevel) {
+              const favorFirst = isBuy ? (bar.close >= bar.open) : (bar.close <= bar.open);
+              if (!favorFirst) {
+                outcome = 'LOSS';
+                exitPrice = origSlPrice;
+                exitTime = bar.time;
+                break;
+              }
+            }
+
+            if (hitBeLevel) {
+              beTriggered = true;
+              beTime = bar.time;
+              currentSl = entryPrice;
+
+              if (hitTpDirect) {
+                outcome = 'WIN';
+                exitPrice = tpPrice;
+                exitTime = bar.time;
+                break;
+              }
+              const reversedSameBar = isBuy ? (bar.close <= entryPrice) : (bar.close >= entryPrice);
+              if (reversedSameBar && m > entryIdx) {
+                outcome = 'BE';
+                exitPrice = entryPrice;
+                exitTime = bar.time;
+                break;
+              }
+              continue;
+            }
 
             if (hitTpDirect) {
               outcome = 'WIN';
@@ -333,161 +616,148 @@
               exitTime = bar.time;
               break;
             }
-            const reversedSameBar = isBuy ? (bar.close <= entryPrice) : (bar.close >= entryPrice);
-            if (reversedSameBar && m > entryIdx) {
+          } else {
+            const hitBeExit = isBuy ? (bar.low <= entryPrice) : (bar.high >= entryPrice);
+            const hitTp = isBuy ? (bar.high >= tpPrice) : (bar.low <= tpPrice);
+
+            if (hitBeExit && hitTp) {
+              const tpFirst = isBuy ? (bar.close >= bar.open) : (bar.close <= bar.open);
+              outcome = tpFirst ? 'WIN' : 'BE';
+              exitPrice = tpFirst ? tpPrice : entryPrice;
+              exitTime = bar.time;
+              break;
+            }
+            if (hitBeExit) {
               outcome = 'BE';
               exitPrice = entryPrice;
               exitTime = bar.time;
               break;
             }
-            continue;
-          }
-
-          if (hitTpDirect) {
-            outcome = 'WIN';
-            exitPrice = tpPrice;
-            exitTime = bar.time;
-            break;
-          }
-        } else {
-          // SL sudah berada di Entry (Auto BE 1:1 aktif)
-          const hitBeExit = isBuy ? (bar.low <= entryPrice) : (bar.high >= entryPrice);
-          const hitTp = isBuy ? (bar.high >= tpPrice) : (bar.low <= tpPrice);
-
-          if (hitBeExit && hitTp) {
-            const tpFirst = isBuy ? (bar.close >= bar.open) : (bar.close <= bar.open);
-            outcome = tpFirst ? 'WIN' : 'BE';
-            exitPrice = tpFirst ? tpPrice : entryPrice;
-            exitTime = bar.time;
-            break;
-          }
-          if (hitBeExit) {
-            outcome = 'BE';
-            exitPrice = entryPrice;
-            exitTime = bar.time;
-            break;
-          }
-          if (hitTp) {
-            outcome = 'WIN';
-            exitPrice = tpPrice;
-            exitTime = bar.time;
-            break;
+            if (hitTp) {
+              outcome = 'WIN';
+              exitPrice = tpPrice;
+              exitTime = bar.time;
+              break;
+            }
           }
         }
-      }
 
-      if (outcome === 'OPEN') {
-        const diffPips = Math.round(((isBuy ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / pipSize));
-        outcome = diffPips > 0 ? 'WIN' : (diffPips === 0 ? 'BE' : 'LOSS');
-      }
+        if (outcome === 'OPEN') {
+          const diffPips = Math.round(((isBuy ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / pipSize));
+          outcome = diffPips > 0 ? 'WIN' : (diffPips === 0 ? 'BE' : 'LOSS');
+        }
 
-      const pips = outcome === 'WIN' ? cfg.tpPips : (outcome === 'BE' ? 0 : -cfg.slPips);
-      lastResolvedBias = bias;
-      if (outcome === 'LOSS') {
-        monthLossStreak.set(ym, prevFails + 1);
-      }
+        const pips = outcome === 'WIN' ? cfg.tpPips : (outcome === 'BE' ? 0 : -cfg.slPips);
+        lastResolvedBias = bias;
+        if (outcome === 'LOSS') {
+          monthLossStreak.set(ym, prevFails + 1);
+        }
 
-      executedTrades.push({
-        no: executedTrades.length + 1,
-        newsTime: tSec,
-        indicator: code,
-        newsTitle: ev.event || ev.title || code,
-        actual: ev.actual ?? '-',
-        previous: ev.previous ?? '-',
-        forecast: ev.forecast ?? '-',
-        side: bias,
-        entryTime: candles[entryIdx].time,
-        entryPrice,
-        origSlPrice,
-        slPrice: currentSl,
-        tpPrice,
-        beTriggerPrice,
-        beTriggered,
-        beTime,
-        exitTime,
-        exitPrice,
-        outcome,
-        pips,
-        durationBars
-      });
-    }
-
-    // Hitung ekuitas & statistik akhir
-    let balance = cfg.initialBalance;
-    let peak = balance;
-    let maxDdUsd = 0;
-    let maxDdPct = 0;
-    let grossWin = 0;
-    let grossLoss = 0;
-
-    hookState.trades = executedTrades.map((tr) => {
-      const pnlUsd = Number((tr.pips * cfg.usdPerPip).toFixed(2));
-      balance = Number((balance + pnlUsd).toFixed(2));
-      if (balance > peak) peak = balance;
-      const dd = peak - balance;
-      const ddPct = peak > 0 ? (dd / peak) * 100 : 0;
-      if (dd > maxDdUsd) maxDdUsd = dd;
-      if (ddPct > maxDdPct) maxDdPct = ddPct;
-      if (pnlUsd > 0) grossWin += pnlUsd;
-      else if (pnlUsd < 0) grossLoss += Math.abs(pnlUsd);
-
-      return Object.assign({}, tr, {
-        lotSize: cfg.lotSize,
-        pnlUsd,
-        balanceAfter: balance
-      });
-    });
-
-    const wins = hookState.trades.filter((t) => t.outcome === 'WIN').length;
-    const beCount = hookState.trades.filter((t) => t.outcome === 'BE').length;
-    const losses = hookState.trades.filter((t) => t.outcome === 'LOSS').length;
-    const total = hookState.trades.length;
-    const netPips = hookState.trades.reduce((s, t) => s + t.pips, 0);
-    const netUsd = Number((balance - cfg.initialBalance).toFixed(2));
-    const wr = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
-    const nonLoss = total > 0 ? (((wins + beCount) / total) * 100).toFixed(1) : '0.0';
-    const pf = grossLoss > 0 ? (grossWin / grossLoss).toFixed(2) : (grossWin > 0 ? '∞' : '0.00');
-
-    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    setTxt('auto-bt-kpi-total', String(total));
-    setTxt('auto-bt-kpi-breakdown', `${wins}W • ${beCount} BE (1:1) • ${losses}L`);
-    setTxt('auto-bt-kpi-wr', `${wr}%`);
-    setTxt('auto-bt-kpi-nonloss', `Non-Loss (Win+BE): ${nonLoss}%`);
-    setTxt('auto-bt-kpi-bal', `$${balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-    const pnlEl = document.getElementById('auto-bt-kpi-pnl');
-    if (pnlEl) {
-      pnlEl.textContent = `${netUsd >= 0 ? '+' : ''}$${netUsd.toFixed(2)} (${netPips >= 0 ? '+' : ''}${netPips} pips)`;
-      pnlEl.style.color = netUsd >= 0 ? '#22c55e' : '#ef4444';
-    }
-    setTxt('auto-bt-kpi-pf', String(pf));
-    setTxt('auto-bt-kpi-dd', `Max DD: $${maxDdUsd.toFixed(2)} (${maxDdPct.toFixed(1)}%)`);
-
-    // Pasang marker pada chart Market Replay
-    if (hookState.candleSeries) {
-      const markers = [];
-      hookState.trades.forEach((tr) => {
-        markers.push({
-          time: tr.entryTime,
-          position: tr.side === 'BUY' ? 'belowBar' : 'aboveBar',
-          color: tr.side === 'BUY' ? '#22c55e' : '#ef4444',
-          shape: tr.side === 'BUY' ? 'arrowUp' : 'arrowDown',
-          text: `#${tr.no} ${tr.side}`
+        executedTrades.push({
+          no: executedTrades.length + 1,
+          newsTime: tSec,
+          indicator: code,
+          newsTitle: ev.event || ev.title || code,
+          actual: ev.actual ?? '-',
+          previous: ev.previous ?? '-',
+          forecast: ev.forecast ?? '-',
+          side: bias,
+          entryTime: simCandles[entryIdx].time,
+          entryPrice,
+          origSlPrice,
+          slPrice: currentSl,
+          tpPrice,
+          beTriggerPrice,
+          beTriggered,
+          beTime,
+          exitTime,
+          exitPrice,
+          outcome,
+          pips,
+          durationBars
         });
-        markers.push({
-          time: tr.exitTime,
-          position: tr.side === 'BUY' ? 'aboveBar' : 'belowBar',
-          color: tr.outcome === 'WIN' ? '#22c55e' : (tr.outcome === 'BE' ? '#f59e0b' : '#ef4444'),
-          shape: 'circle',
-          text: tr.outcome === 'BE' ? 'BE 1:1' : tr.outcome
+      }
+
+      let balance = cfg.initialBalance;
+      let peak = balance;
+      let maxDdUsd = 0;
+      let maxDdPct = 0;
+      let grossWin = 0;
+      let grossLoss = 0;
+
+      hookState.trades = executedTrades.map((tr) => {
+        const pnlUsd = Number((tr.pips * cfg.usdPerPip).toFixed(2));
+        balance = Number((balance + pnlUsd).toFixed(2));
+        if (balance > peak) peak = balance;
+        const dd = peak - balance;
+        const ddPct = peak > 0 ? (dd / peak) * 100 : 0;
+        if (dd > maxDdUsd) maxDdUsd = dd;
+        if (ddPct > maxDdPct) maxDdPct = ddPct;
+        if (pnlUsd > 0) grossWin += pnlUsd;
+        else if (pnlUsd < 0) grossLoss += Math.abs(pnlUsd);
+
+        return Object.assign({}, tr, {
+          lotSize: cfg.lotSize,
+          pnlUsd,
+          balanceAfter: balance
         });
       });
-      markers.sort((a, b) => a.time - b.time);
-      try { hookState.candleSeries.setMarkers(markers); } catch (_) {}
-    }
 
-    renderJournalRows();
-    if (hookState.trades.length > 0) {
-      inspectTradeOnChart(0);
+      const wins = hookState.trades.filter((t) => t.outcome === 'WIN').length;
+      const beCount = hookState.trades.filter((t) => t.outcome === 'BE').length;
+      const losses = hookState.trades.filter((t) => t.outcome === 'LOSS').length;
+      const total = hookState.trades.length;
+      const netPips = hookState.trades.reduce((s, t) => s + t.pips, 0);
+      const netUsd = Number((balance - cfg.initialBalance).toFixed(2));
+      const wr = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
+      const nonLoss = total > 0 ? (((wins + beCount) / total) * 100).toFixed(1) : '0.0';
+      const pf = grossLoss > 0 ? (grossWin / grossLoss).toFixed(2) : (grossWin > 0 ? '∞' : '0.00');
+
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('auto-bt-kpi-total', `${total} (${range.label})`);
+      setTxt('auto-bt-kpi-breakdown', `${wins}W • ${beCount} BE (1:1) • ${losses}L`);
+      setTxt('auto-bt-kpi-wr', `${wr}%`);
+      setTxt('auto-bt-kpi-nonloss', `Non-Loss (Win+BE): ${nonLoss}%`);
+      setTxt('auto-bt-kpi-bal', `$${balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+      const pnlEl = document.getElementById('auto-bt-kpi-pnl');
+      if (pnlEl) {
+        pnlEl.textContent = `${netUsd >= 0 ? '+' : ''}$${netUsd.toFixed(2)} (${netPips >= 0 ? '+' : ''}${netPips} pips)`;
+        pnlEl.style.color = netUsd >= 0 ? '#22c55e' : '#ef4444';
+      }
+      setTxt('auto-bt-kpi-pf', String(pf));
+      setTxt('auto-bt-kpi-dd', `Max DD: $${maxDdUsd.toFixed(2)} (${maxDdPct.toFixed(1)}%)`);
+
+      if (hookState.candleSeries) {
+        const markers = [];
+        hookState.trades.forEach((tr) => {
+          markers.push({
+            time: tr.entryTime,
+            position: tr.side === 'BUY' ? 'belowBar' : 'aboveBar',
+            color: tr.side === 'BUY' ? '#22c55e' : '#ef4444',
+            shape: tr.side === 'BUY' ? 'arrowUp' : 'arrowDown',
+            text: `#${tr.no} ${tr.side}`
+          });
+          markers.push({
+            time: tr.exitTime,
+            position: tr.side === 'BUY' ? 'aboveBar' : 'belowBar',
+            color: tr.outcome === 'WIN' ? '#22c55e' : (tr.outcome === 'BE' ? '#f59e0b' : '#ef4444'),
+            shape: 'circle',
+            text: tr.outcome === 'BE' ? 'BE 1:1' : tr.outcome
+          });
+        });
+        markers.sort((a, b) => a.time - b.time);
+        try { hookState.candleSeries.setMarkers(markers); } catch (_) {}
+      }
+
+      renderJournalRows();
+      if (hookState.trades.length > 0) {
+        inspectTradeOnChart(0);
+      }
+    } finally {
+      if (btnRun) {
+        btnRun.disabled = false;
+        btnRun.textContent = '🚀 Jalankan Otomatis (Full Periode)';
+      }
     }
   }
 
@@ -505,12 +775,42 @@
     const tr = hookState.trades[idx];
 
     if (hookState.candleSeries && hookState.chart && window.LightweightCharts) {
+      // Pastikan seluruh candle rentang trade tampil di chart bila user mensimulasikan multi-tahun
+      const allC = getSortedCandles();
+      if (allC.length > 0) {
+        const winStart = tr.entryTime - (40 * 4 * 3600);
+        const winEnd = tr.exitTime + (30 * 4 * 3600);
+        const sliceForChart = allC.filter((c) => c.time >= winStart - (120 * 4 * 3600) && c.time <= winEnd + (120 * 4 * 3600));
+        if (sliceForChart.length > 0) {
+          try {
+            hookState.candleSeries.setData(sliceForChart);
+            hookState.candleSeries.setMarkers([
+              {
+                time: tr.entryTime,
+                position: tr.side === 'BUY' ? 'belowBar' : 'aboveBar',
+                color: tr.side === 'BUY' ? '#22c55e' : '#ef4444',
+                shape: tr.side === 'BUY' ? 'arrowUp' : 'arrowDown',
+                text: `#${tr.no} ${tr.side} @ ${tr.entryPrice.toFixed(2)}`
+              },
+              {
+                time: tr.exitTime,
+                position: tr.side === 'BUY' ? 'aboveBar' : 'belowBar',
+                color: tr.outcome === 'WIN' ? '#22c55e' : (tr.outcome === 'BE' ? '#f59e0b' : '#ef4444'),
+                shape: 'circle',
+                text: `${tr.outcome === 'BE' ? 'BE 1:1' : tr.outcome} (${tr.pips >= 0 ? '+' : ''}${tr.pips}p)`
+              }
+            ].sort((a, b) => a.time - b.time));
+          } catch (_) {}
+        }
+      }
+
       clearChartLines();
+      const lineStyle = window.LightweightCharts.LineStyle || { Solid: 0, Dotted: 1, Dashed: 2 };
       hookState.priceLines.push(hookState.candleSeries.createPriceLine({
         price: tr.entryPrice,
         color: '#38bdf8',
         lineWidth: 2,
-        lineStyle: window.LightweightCharts.LineStyle.Solid,
+        lineStyle: lineStyle.Solid,
         axisLabelVisible: true,
         title: `ENTRY ${tr.side}`
       }));
@@ -518,7 +818,7 @@
         price: tr.tpPrice,
         color: '#22c55e',
         lineWidth: 2,
-        lineStyle: window.LightweightCharts.LineStyle.Dashed,
+        lineStyle: lineStyle.Dashed,
         axisLabelVisible: true,
         title: 'TP (1:2)'
       }));
@@ -527,7 +827,7 @@
           price: tr.origSlPrice,
           color: '#64748b',
           lineWidth: 1,
-          lineStyle: window.LightweightCharts.LineStyle.Dotted,
+          lineStyle: lineStyle.Dotted,
           axisLabelVisible: false,
           title: 'SL Awal'
         }));
@@ -535,7 +835,7 @@
           price: tr.entryPrice,
           color: '#f59e0b',
           lineWidth: 2,
-          lineStyle: window.LightweightCharts.LineStyle.Dashed,
+          lineStyle: lineStyle.Dashed,
           axisLabelVisible: true,
           title: 'SL → BE (1:1)'
         }));
@@ -544,7 +844,7 @@
           price: tr.slPrice,
           color: '#ef4444',
           lineWidth: 2,
-          lineStyle: window.LightweightCharts.LineStyle.Dashed,
+          lineStyle: lineStyle.Dashed,
           axisLabelVisible: true,
           title: 'SL'
         }));
@@ -552,7 +852,7 @@
 
       try {
         hookState.chart.timeScale().setVisibleRange({
-          from: tr.entryTime - (30 * 4 * 3600),
+          from: tr.entryTime - (25 * 4 * 3600),
           to: tr.exitTime + (20 * 4 * 3600)
         });
       } catch (_) {}
@@ -665,7 +965,17 @@
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;">
+          <div>
+            <label style="display:block;font-size:11px;color:#fbbf24;font-weight:700;margin-bottom:4px;">Rentang Pengujian Otomatis</label>
+            <select id="auto-bt-period" style="width:100%;background:#020617;border:1px solid #f59e0b;color:#f8fafc;border-radius:8px;padding:7px 9px;font-size:12px;font-weight:800;">
+              <option value="ACTIVE">Ikuti Periode Replay di Atas</option>
+              <option value="2020">Tahun 2020 (Full Tahun)</option>
+              <option value="2020_2026">2020–2026 (Era Modern)</option>
+              <option value="2010_2019">2010–2019 (Arsip Historis)</option>
+              <option value="2010_2026">2010–2026 (Full 17 Tahun)</option>
+            </select>
+          </div>
           <div>
             <label style="display:block;font-size:11px;color:#94a3b8;margin-bottom:4px;">Katalis Berita USD</label>
             <select id="auto-bt-catalyst" style="width:100%;background:#020617;border:1px solid #334155;color:#f8fafc;border-radius:8px;padding:7px 9px;font-size:12px;font-weight:700;">
@@ -739,7 +1049,6 @@
         <div id="auto-bt-active-inspector" style="display:none;margin-top:10px;background:#020617;border:1px solid #1e293b;border-radius:10px;padding:10px;font-size:12px;"></div>
       </div>
 
-      <!-- KPI Statistik Hasil Otomatis -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px;">
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px;">
           <div style="font-size:11px;color:#94a3b8;">Total Eksekusi</div>
@@ -763,7 +1072,6 @@
         </div>
       </div>
 
-      <!-- Jurnal Transaksi Tertutup Otomatis -->
       <div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:12px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
           <div>
@@ -808,27 +1116,26 @@
               </tr>
             </thead>
             <tbody id="auto-bt-journal-body" style="background:#0f172a;">
-              <tr><td colspan="12" style="padding:16px;text-align:center;color:#64748b;">Pilih periode di atas lalu klik "🚀 Jalankan Otomatis (Full Periode)".</td></tr>
+              <tr><td colspan="12" style="padding:16px;text-align:center;color:#64748b;">Pilih rentang di atas lalu klik "🚀 Jalankan Otomatis (Full Periode)".</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     `;
 
-    // Sisipkan tepat setelah elemen chart utama agar menyatu dengan antarmuka Market Replay
     const mainEl = document.querySelector('main') || document.body;
     mainEl.appendChild(deck);
     updateDetectedDataBadge();
     getConfig();
 
     document.getElementById('btn-auto-bt-run')?.addEventListener('click', runAutomatedBacktest);
-    document.getElementById('btn-auto-bt-next')?.addEventListener('click', () => {
-      if (!hookState.trades.length) runAutomatedBacktest();
+    document.getElementById('btn-auto-bt-next')?.addEventListener('click', async () => {
+      if (!hookState.trades.length) await runAutomatedBacktest();
       if (hookState.trades.length) {
         inspectTradeOnChart((hookState.activeTradeIdx + 1) % hookState.trades.length);
       }
     });
-    document.getElementById('btn-auto-bt-play')?.addEventListener('click', (e) => {
+    document.getElementById('btn-auto-bt-play')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       if (hookState.isAutoPlaying) {
         clearInterval(hookState.autoPlayTimer);
@@ -836,7 +1143,7 @@
         btn.textContent = '▶ Auto-Play';
         return;
       }
-      if (!hookState.trades.length) runAutomatedBacktest();
+      if (!hookState.trades.length) await runAutomatedBacktest();
       if (!hookState.trades.length) return;
       hookState.isAutoPlaying = true;
       btn.textContent = '⏸ Pause';
@@ -851,7 +1158,7 @@
       }, 950);
     });
 
-    ['auto-bt-tp', 'auto-bt-sl', 'auto-bt-balance', 'auto-bt-sizing-mode', 'auto-bt-sizing-val', 'auto-bt-autobe', 'auto-bt-entry-mode', 'auto-bt-catalyst', 'auto-bt-compare', 'auto-bt-pantangan'].forEach((id) => {
+    ['auto-bt-period', 'auto-bt-tp', 'auto-bt-sl', 'auto-bt-balance', 'auto-bt-sizing-mode', 'auto-bt-sizing-val', 'auto-bt-autobe', 'auto-bt-entry-mode', 'auto-bt-catalyst', 'auto-bt-compare', 'auto-bt-pantangan'].forEach((id) => {
       document.getElementById(id)?.addEventListener('change', () => {
         getConfig();
         if (hookState.trades.length > 0) runAutomatedBacktest();
@@ -879,5 +1186,5 @@
   }
 
   window.addEventListener('DOMContentLoaded', mountAutoBacktestBar);
-  setInterval(mountAutoBacktestBar, 350);
+  setInterval(mountAutoBacktestBar, 300);
 })();
