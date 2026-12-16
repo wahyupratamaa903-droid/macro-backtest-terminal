@@ -2,6 +2,11 @@
   let isPatchingAnalytics = false;
 
   function enforceIsolatedAnalytics() {
+    if (Array.isArray(trades) && typeof window.__NORMALIZE_XAU_TRADE__ === 'function') {
+      trades = trades.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
+    } else if ((!Array.isArray(trades) || trades.length === 0) && typeof window.__GET_LIVE_SESSION_TRADES__ === 'function') {
+      trades = window.__GET_LIVE_SESSION_TRADES__();
+    }
     if (isPatchingAnalytics) return;
     if (typeof window.__SYNC_ISOLATED_ANALYTICS__ !== 'function') return;
     isPatchingAnalytics = true;

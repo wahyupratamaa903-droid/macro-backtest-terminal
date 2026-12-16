@@ -65,6 +65,9 @@
   }
 
   function getActiveSessionTrades() {
+    if (typeof window.__GET_LIVE_SESSION_TRADES__ === 'function') {
+      return window.__GET_LIVE_SESSION_TRADES__();
+    }
     try {
       const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
       const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
@@ -76,10 +79,6 @@
         }
       }
     } catch (_) {}
-    if (window.__XAU_SIM_BRIDGE__ && window.__XAU_SIM_BRIDGE__.getState) {
-      const st = window.__XAU_SIM_BRIDGE__.getState();
-      return Array.isArray(st.closedTrades) ? st.closedTrades : [];
-    }
     return [];
   }
 
@@ -137,7 +136,8 @@
       const isBuy = !dirRaw.includes('SELL');
       const dirColor = isBuy ? '#22c55e' : '#ef4444';
       const lot = Number(tr.lot ?? tr.lots ?? tr.volume ?? 0.1).toFixed(2).replace(/\.00$/, '.0');
-      const timeStr = formatTradeTimeWib(tr);
+      const normTr = (typeof window.__NORMALIZE_XAU_TRADE__ === 'function') ? (window.__NORMALIZE_XAU_TRADE__(tr, revIdx) || tr) : tr;
+      const timeStr = (normTr.entryTime && normTr.entryTime !== '-') ? normTr.entryTime : formatTradeTimeWib(normTr);
       const entryPx = Number(tr.entryPrice ?? tr.entry ?? tr.openPrice ?? 0).toFixed(2);
       const exitPx = Number(tr.exitPrice ?? tr.exit ?? tr.closePrice ?? 0).toFixed(2);
       const pips = Number(tr.pips ?? 0);

@@ -1703,3 +1703,196 @@ window.__XAU_SIM_BRIDGE__ = {
     }
   }
 };
+
+
+// === LIVE TRADE NORMALIZER & SINGLE SOURCE OF TRUTH ===
+(function () {
+  const CORE_TRADE_ARRAYS = ['stateHistoryStack', 'equityHistory', 'closedTrades', 'eventLists', 'sliced', 'stillOpen', 'groupedList', 'rebuiltPoints', 'keys'];
+
+  function parseEpochSecSafe(val) {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+    }
+    const s = String(val).trim();
+    if (!s || s === '-') return null;
+    if (/^\d+$/.test(s)) {
+      const n = Number(s);
+      return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+    }
+    const wibMatch = s.match(/^(\d{4}-\d{2}-\d{2})[\sT]+(\d{1,2}:\d{2})/);
+    if (wibMatch) {
+      const ms = Date.parse(wibMatch[1] + 'T' + wibMatch[2].padStart(5, '0') + ':00+07:00');
+      return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+    }
+    const ms = Date.parse(s);
+    return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+  }
+
+  function formatWibFromSec(sec) {
+    if (!sec || !Number.isFinite(sec)) return '-';
+    const d = new Date((sec + 7 * 3600) * 1000);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const mi = String(d.getUTCMinutes()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd} ${hh}:${mi} WIB`;
+  }
+
+  window.__NORMALIZE_XAU_TRADE__ = function (tr, idx) {
+    if (!tr || typeof tr !== 'object') return null;
+    const rawSide = String(tr.type ?? tr.side ?? tr.direction ?? tr.action ?? tr.dir ?? 'BUY').toUpperCase();
+    const isSell = rawSide.includes('SELL') || rawSide === 'SHORT';
+    const type = isSell ? 'SELL' : 'BUY';
+
+    const lotRaw = Number(tr.lot ?? tr.lots ?? tr.volume ?? tr.size ?? 0.1);
+    const lot = Number.isFinite(lotRaw) && lotRaw > 0 ? lotRaw : 0.1;
+
+    const entryPxRaw = Number(tr.entryPrice ?? tr.openPrice ?? tr.entry ?? tr.open ?? tr.price ?? tr.open_price ?? 0);
+    const exitPxRaw = Number(tr.exitPrice ?? tr.closePrice ?? tr.exit ?? tr.close ?? tr.close_price ?? 0);
+    const entryPrice = Number.isFinite(entryPxRaw) ? entryPxRaw : 0;
+    const exitPrice = Number.isFinite(exitPxRaw) ? exitPxRaw : 0;
+
+    const rawEntryTime = tr.entryTime ?? tr.openTime ?? tr.entryTimeStr ?? tr.openTimeStr ?? tr.openedAt ?? tr.openDate ?? tr.time ?? tr.date ?? tr.timestamp ?? null;
+    const rawExitTime = tr.exitTime ?? tr.closeTime ?? tr.exitTimeStr ?? tr.closeTimeStr ?? tr.closedAt ?? tr.closeDate ?? null;
+
+    let entrySec = parseEpochSecSafe(rawEntryTime);
+    let exitSec = parseEpochSecSafe(rawExitTime);
+
+    // Jika waktu entry belum ada tapi candle aktif tersedia di memori, ambil waktu candle aktif
+    if (!entrySec && typeof allCandles !== 'undefined' && Array.isArray(allCandles) && allCandles.length > 0) {
+      const ci = (typeof currentIndex !== 'undefined' && allCandles[currentIndex]) ? currentIndex : allCandles.length - 1;
+      const c = allCandles[ci];
+      if (c) entrySec = parseEpochSecSafe(c.time ?? c.timestamp ?? c.t);
+    }
+
+    const entryTime = (typeof rawEntryTime === 'string' && rawEntryTime.includes('WIB'))
+      ? rawEntryTime
+      : (entrySec ? formatWibFromSec(entrySec) : (rawEntryTime ? String(rawEntryTime) : '-'));
+
+    const exitTime = (typeof rawExitTime === 'string' && rawExitTime.includes('WIB'))
+      ? rawExitTime
+      : (exitSec ? formatWibFromSec(exitSec) : (rawExitTime ? String(rawExitTime) : '-'));
+
+    let pips = Number(tr.pips ?? tr.netPips ?? tr.pip ?? tr.points);
+    if (!Number.isFinite(pips)) {
+      if (entryPrice > 0 && exitPrice > 0) {
+        pips = isSell ? (entryPrice - exitPrice) * 10 : (exitPrice - entryPrice) * 10;
+      } else {
+        pips = 0;
+      }
+    }
+
+    let pnl = Number(tr.pnl ?? tr.profit ?? tr.netPnl ?? tr.netProfit);
+    if (!Number.isFinite(pnl)) {
+      pnl = pips * lot * 10;
+    }
+
+    let bars = Number(tr.bars ?? tr.holdBars ?? tr.durationBars ?? tr.duration);
+    if (!Number.isFinite(bars) || bars <= 0) {
+      if (entrySec && exitSec && exitSec > entrySec) {
+        bars = Math.max(1, Math.round((exitSec - entrySec) / 14400));
+      } else {
+        bars = 1;
+      }
+    }
+
+    // Filter baris hantu/korup (harga 0, pnl 0, tanpa waktu entry)
+    if (entryPrice === 0 && exitPrice === 0 && pnl === 0 && entryTime === '-') {
+      return null;
+    }
+
+    return {
+      ...tr,
+      id: tr.id ?? tr.tradeNo ?? tr.num ?? ((idx ?? 0) + 1),
+      type,
+      lot,
+      entryTime,
+      exitTime,
+      entrySec: entrySec || 0,
+      exitSec: exitSec || 0,
+      entryPrice,
+      exitPrice,
+      pips,
+      pnl,
+      bars,
+      catalyst: tr.catalyst ?? tr.event ?? tr.reason ?? tr.note ?? tr.tag ?? '-'
+    };
+  };
+
+  window.__READ_CORE_MEMORY_TRADES__ = function () {
+    for (let i = 0; i < CORE_TRADE_ARRAYS.length; i++) {
+      try {
+        const arr = eval(CORE_TRADE_ARRAYS[i]);
+        if (Array.isArray(arr) && arr.length > 0) {
+          return arr.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
+        }
+      } catch (_) {}
+    }
+    return [];
+  };
+
+  window.__GET_LIVE_SESSION_TRADES__ = function () {
+    // 1. Prioritaskan memori live core.js jika tidak sedang proses perpindahan sesi
+    if (!window.__IS_APPLYING_SESSION__) {
+      const liveMem = window.__READ_CORE_MEMORY_TRADES__();
+      if (liveMem.length > 0) {
+        // Sinkronkan langsung ke sesi aktif di localStorage agar tidak pernah tertinggal
+        try {
+          const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+          const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+          if (rawList && activeId) {
+            const list = JSON.parse(rawList);
+            const idx = list.findIndex((s) => s.id === activeId);
+            if (idx !== -1 && (!Array.isArray(list[idx].closedTrades) || list[idx].closedTrades.length !== liveMem.length)) {
+              const initBal = Number(list[idx].initialBalance) || 10000;
+              const netPnl = liveMem.reduce((a, b) => a + (Number(b.pnl) || 0), 0);
+              list[idx].closedTrades = liveMem;
+              list[idx].balance = initBal + netPnl;
+              localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+            }
+          }
+        } catch (_) {}
+        return liveMem;
+      }
+    }
+
+    // 2. Jika memori core.js kosong (mis. baru pindah sesi), baca dari sesi aktif di localStorage
+    try {
+      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+      if (rawList) {
+        const list = JSON.parse(rawList);
+        const found = list.find((s) => s.id === activeId);
+        if (found && Array.isArray(found.closedTrades)) {
+          return found.closedTrades.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
+        }
+      }
+    } catch (_) {}
+
+    return [];
+  };
+
+  // Kaitkan renderReplayState di core.js agar setiap tutup posisi BUY/SELL langsung memperbarui jurnal & analitik
+  if (typeof renderReplayState === 'function' && !renderReplayState.__patchedLiveSync) {
+    const origRenderReplayState = renderReplayState;
+    renderReplayState = function () {
+      const res = origRenderReplayState.apply(this, arguments);
+      if (!window.__IS_APPLYING_SESSION__) {
+        const trades = window.__GET_LIVE_SESSION_TRADES__();
+        if (typeof window.__ENFORCE_JOURNAL_DOM__ === 'function') {
+          try { window.__ENFORCE_JOURNAL_DOM__(trades); } catch (_) {}
+        }
+        if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
+          try {
+            const initBal = (typeof initialBalance !== 'undefined') ? Number(initialBalance) : 10000;
+            window.__SYNC_ISOLATED_ANALYTICS__(initBal, trades);
+          } catch (_) {}
+        }
+      }
+      return res;
+    };
+    renderReplayState.__patchedLiveSync = true;
+  }
+})();
