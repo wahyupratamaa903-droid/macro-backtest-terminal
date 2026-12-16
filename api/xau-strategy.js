@@ -1,7 +1,7 @@
 
 import { XAU_H4_2010_2019 } from './_lib/xau-archive-2010-2019.js';
 
-function __parseStratSec(val, fallback) {
+function __parseOhlcSec(val, fallback) {
   if (val === undefined || val === null || val === '') return fallback;
   if (typeof val === 'number' && Number.isFinite(val)) {
     return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
@@ -16,7 +16,7 @@ function __parseStratSec(val, fallback) {
   return Number.isNaN(ms) ? fallback : Math.floor(ms / 1000);
 }
 
-function __getStratBounds(req) {
+function __extractOhlcBounds(req) {
   const q = (req && req.query) ? Object.assign({}, req.query) : {};
   if (req && typeof req.url === 'string' && req.url.includes('?')) {
     try {
@@ -30,14 +30,14 @@ function __getStratBounds(req) {
   const eRaw = q.end ?? q.to ?? q.endDate ?? q.end_date ?? q.endSec ?? q.endTs ?? q.endMs;
   const startSec = (q.startYear && /^\d{4}$/.test(String(q.startYear).trim()))
     ? Math.floor(Date.parse(`${String(q.startYear).trim()}-01-01T00:00:00Z`) / 1000)
-    : __parseStratSec(sRaw, 1262304000);
+    : __parseOhlcSec(sRaw, 1262304000);
   const endSec = (q.endYear && /^\d{4}$/.test(String(q.endYear).trim()))
     ? Math.floor(Date.parse(`${String(q.endYear).trim()}-12-31T23:59:59Z`) / 1000)
-    : (__parseStratSec(eRaw, 1893456000) + 86399);
+    : (__parseOhlcSec(eRaw, 1893456000) + 86399);
   return { startSec, endSec };
 }
 
-function __formatStratCandle(r, sample) {
+function __shapeArchiveBar(r, sample) {
   const tSec = Number(r[0]);
   if (Array.isArray(sample)) return [tSec, r[1], r[2], r[3], r[4]];
   if (sample && typeof sample === 'object') {
@@ -54,17 +54,17 @@ function __formatStratCandle(r, sample) {
   return { time: tSec, open: r[1], high: r[2], low: r[3], close: r[4] };
 }
 
-function __stratCandleSec(item) {
-  if (Array.isArray(item)) return __parseStratSec(item[0], 0);
-  if (item && typeof item === 'object') return __parseStratSec(item.time ?? item.timestamp ?? item.t, 0);
+function __barTimeSec(item) {
+  if (Array.isArray(item)) return __parseOhlcSec(item[0], 0);
+  if (item && typeof item === 'object') return __parseOhlcSec(item.time ?? item.timestamp ?? item.t, 0);
   return 0;
 }
 
-function __mergeArchiveIntoStrategy(payload, req) {
-  const { startSec, endSec } = __getStratBounds(req);
+function __mergeArchiveIntoOhlcPayload(payload, req) {
+  const { startSec, endSec } = __extractOhlcBounds(req);
   if (startSec >= 1576627200) return payload;
 
-  const mergeArr = (liveArr) => {
+  const mergeList = (liveArr) => {
     const list = Array.isArray(liveArr) ? liveArr : [];
     const sample = list.length > 0 ? list[0] : { time: 1704067200, open: 1000, high: 1000, low: 1000, close: 1000 };
     const map = new Map();
@@ -72,12 +72,12 @@ function __mergeArchiveIntoStrategy(payload, req) {
       const r = XAU_H4_2010_2019[i];
       const t = Number(r[0]);
       if (t >= startSec && t <= endSec) {
-        map.set(t, __formatStratCandle(r, sample));
+        map.set(t, __shapeArchiveBar(r, sample));
       }
     }
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      const t = __stratCandleSec(c);
+      const t = __barTimeSec(c);
       if (t >= startSec && t <= endSec) {
         map.set(t, c);
       }
@@ -85,23 +85,18 @@ function __mergeArchiveIntoStrategy(payload, req) {
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0]).map((e) => e[1]);
   };
 
-  if (Array.isArray(payload)) return mergeArr(payload);
+  if (Array.isArray(payload)) return mergeList(payload);
   if (payload && typeof payload === 'object') {
     const out = Object.assign({}, payload);
     const preferred = ['candles', 'ohlc', 'prices', 'bars', 'data', 'rows', 'series'];
     let targetKey = preferred.find((k) => Array.isArray(out[k]));
     if (!targetKey) {
-      targetKey = Object.keys(out).find((k) => {
-        const arr = out[k];
-        if (!Array.isArray(arr) || arr.length === 0) return false;
-        const first = arr[0];
-        return Array.isArray(first) || (first && typeof first === 'object' && ('open' in first || 'o' in first || 'close' in first));
-      });
+      targetKey = Object.keys(out).find((k) => Array.isArray(out[k]));
     }
     if (targetKey) {
-      out[targetKey] = mergeArr(out[targetKey]);
-      if ('candleCount' in out) out.candleCount = out[targetKey].length;
+      out[targetKey] = mergeList(out[targetKey]);
       if ('count' in out) out.count = out[targetKey].length;
+      if ('total' in out) out.total = out[targetKey].length;
       if ('ok' in out && out[targetKey].length > 0) out.ok = true;
       if ('error' in out && out[targetKey].length > 0) delete out.error;
     }
@@ -307,10 +302,10 @@ function simulateTwoStepPullbackTrade(event, candles, { tpPips, slPips, pipSize,
 }
 
 export default async function handler(req, res) {
-  if (res && typeof res.json === 'function' && !res.__strat2010Wrapped) {
+  if (res && typeof res.json === 'function' && !res.__ohlc2010Wrapped) {
     const __origJson = res.json.bind(res);
-    res.__strat2010Wrapped = true;
-    res.json = (body) => __origJson(__mergeArchiveIntoStrategy(body, req));
+    res.__ohlc2010Wrapped = true;
+    res.json = (body) => __origJson(__mergeArchiveIntoOhlcPayload(body, req));
   }
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=1800');
