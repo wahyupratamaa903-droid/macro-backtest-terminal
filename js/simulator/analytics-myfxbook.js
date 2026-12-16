@@ -300,7 +300,7 @@
       const startIsoSec = ses.appliedStartIso ? parseEpochSec(ses.appliedStartIso + ' 00:00') : null;
       const endIsoSec = ses.appliedEndIso ? parseEpochSec(ses.appliedEndIso + ' 23:59') : null;
       let spanDays = 1;
-      if (startIsoSec && endIsoSec && endIsoSec > startIsoSec && ses.appliedStartIso !== '2020-01-01') {
+      if (startIsoSec && endIsoSec && endIsoSec > startIsoSec && ses.appliedStartIso !== '2010-01-01') {
         spanDays = Math.max(1, (endIsoSec - startIsoSec) / 86400);
       } else if (Number.isFinite(minSec) && Number.isFinite(maxSec) && maxSec > minSec) {
         spanDays = Math.max(1, (maxSec - minSec) / 86400);

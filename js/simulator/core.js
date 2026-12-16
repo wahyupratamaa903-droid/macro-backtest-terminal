@@ -2124,35 +2124,14 @@ window.__XAU_SIM_BRIDGE__ = {
 
 // === CALENDAR 2010-2026 EXPANDER & INVERTED RANGE GUARD ===
 (function () {
-  function repairInvertedSavedLocks() {
-    try {
-      const locksRaw = localStorage.getItem('xau_session_calendar_lock_v3');
-      if (locksRaw) {
-        const locks = JSON.parse(locksRaw);
-        let changed = false;
-        for (const k of Object.keys(locks)) {
-          const item = locks[k];
-          if (item && item.startIso && item.endIso && item.endIso < item.startIso) {
-            const yr = item.startIso.slice(0, 4);
-            item.endIso = `${yr}-12-31`;
-            item.rangeText = `01/01/${yr} - 31/12/${yr}`;
-            changed = true;
-          }
-        }
-        if (changed) localStorage.setItem('xau_session_calendar_lock_v3', JSON.stringify(locks));
-      }
-    } catch (_) {}
-  }
-  repairInvertedSavedLocks();
-
-  function populateYearOptions2010To2026(sel) {
+  function populateYearSelect2010To2026(sel) {
     if (!sel) return;
-    const vals = Array.from(sel.options).map((o) => String(o.value).trim());
-    const looksLikeYearSelect = vals.some((v) => /^202\d$/.test(v));
-    if (!looksLikeYearSelect) return;
-    if (vals.includes('2010') && vals.includes('2026') && vals.length >= 17) return;
+    const opts = Array.from(sel.options).map((o) => String(o.value).trim());
+    const isYearSel = opts.some((v) => /^20(1\d|2\d)$/.test(v));
+    if (!isYearSel) return;
+    if (opts.includes('2010') && opts.includes('2026') && opts.length >= 17) return;
 
-    const prev = sel.value;
+    const currentVal = sel.value;
     sel.innerHTML = '';
     for (let y = 2010; y <= 2026; y++) {
       const opt = document.createElement('option');
@@ -2160,109 +2139,135 @@ window.__XAU_SIM_BRIDGE__ = {
       opt.textContent = String(y);
       sel.appendChild(opt);
     }
-    if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
-      sel.value = prev;
+    if (currentVal && Array.from(sel.options).some((o) => o.value === currentVal)) {
+      sel.value = currentVal;
     }
   }
 
+  function applyYearRangeToModal(modal, startY, endY, endDay, previewStr) {
+    const selectsNow = Array.from(modal.querySelectorAll('select'));
+    selectsNow.forEach(populateYearSelect2010To2026);
+
+    const ySelects = selectsNow.filter((s) => Array.from(s.options).some((o) => o.value === '2010'));
+    const mSelects = selectsNow.filter((s) => !ySelects.includes(s));
+
+    if (mSelects.length >= 2) {
+      mSelects[0].selectedIndex = 0; // Januari
+      mSelects[0].dispatchEvent(new Event('change', { bubbles: true }));
+      mSelects[1].selectedIndex = 11; // Desember
+      mSelects[1].dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (ySelects.length >= 2) {
+      ySelects[0].value = startY;
+      ySelects[0].dispatchEvent(new Event('change', { bubbles: true }));
+      ySelects[1].value = endY;
+      ySelects[1].dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    setTimeout(() => {
+      const dayCells = Array.from(modal.querySelectorAll('button, td, div, span')).filter(
+        (el) => el.children.length === 0 && /^(1|16|31)$/.test((el.textContent || '').trim())
+      );
+      const firstDay1 = dayCells.find((el) => (el.textContent || '').trim() === '1');
+      const targetEndCell = [...dayCells].reverse().find((el) => (el.textContent || '').trim() === endDay);
+      if (firstDay1) firstDay1.click();
+      if (targetEndCell) targetEndCell.click();
+
+      const allLeaves = Array.from(modal.querySelectorAll('*')).filter((el) => el.children.length === 0);
+      for (const leaf of allLeaves) {
+        if (/^\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}$/.test((leaf.textContent || '').trim())) {
+          leaf.textContent = previewStr;
+        }
+      }
+    }, 45);
+  }
+
   function injectFull2010To2026ModalUI() {
-    const btns = Array.from(document.querySelectorAll('button'));
-    const applyBtn = btns.find((b) => (b.textContent || '').trim() === 'Terapkan' && b.offsetParent !== null);
+    const applyBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => (b.textContent || '').trim() === 'Terapkan' && b.offsetParent !== null
+    );
     if (!applyBtn) return;
 
+    // Naik ke kontainer modal utama yang memuat tombol Terapkan, tombol 2026, DAN <select> kalender
     let modal = applyBtn.parentElement;
     while (modal && modal !== document.body) {
       const txt = modal.textContent || '';
-      if ((txt.includes('Batalkan') || txt.includes('Batal')) && txt.includes('Terapkan')) break;
+      if (txt.includes('Terapkan') && txt.includes('2026') && modal.querySelector('select')) {
+        break;
+      }
       modal = modal.parentElement;
     }
     if (!modal || modal === document.body) return;
 
-    // 1. Pastikan dropdown tahun mulai & tahun akhir punya 2010 s/d 2026
-    const allSelects = Array.from(modal.querySelectorAll('select'));
-    allSelects.forEach(populateYearOptions2010To2026);
+    // 1. Perluas kedua dropdown tahun menjadi 2010 s/d 2026
+    Array.from(modal.querySelectorAll('select')).forEach(populateYearSelect2010To2026);
 
-    // 2. Temukan kontainer tombol tahun (yang berisi tombol 2020..2026)
-    const btn2026 = Array.from(modal.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === '2026');
+    // 2. Perluas deretan tombol preset tahun menjadi 2010 s/d 2026
+    const btn2026 = Array.from(modal.querySelectorAll('button')).find(
+      (b) => (b.textContent || '').trim() === '2026'
+    );
     if (!btn2026 || !btn2026.parentElement) return;
-    const presetContainer = btn2026.parentElement;
 
-    if (!presetContainer.querySelector('[data-year-2010-ready="1"]')) {
-      const sampleStyle = btn2026.getAttribute('style') || '';
+    const presetRow = btn2026.parentElement;
+    if (!presetRow.querySelector('[data-year-2010-grid="1"]')) {
       const sampleClass = btn2026.className || '';
-      presetContainer.style.display = 'flex';
-      presetContainer.style.flexWrap = 'wrap';
-      presetContainer.style.gap = '5px';
+      const sampleStyle = btn2026.getAttribute('style') || '';
+      const hasSemuaInside = Array.from(presetRow.querySelectorAll('button')).some((b) =>
+        /Semua/i.test(b.textContent || '')
+      );
 
-      let htmlBtns = '';
+      presetRow.style.display = 'flex';
+      presetRow.style.flexWrap = 'wrap';
+      presetRow.style.gap = '5px';
+
+      let btnsHtml = '';
       for (let y = 2010; y <= 2026; y++) {
-        htmlBtns += `<button type="button" class="${sampleClass}" style="${sampleStyle}" data-year-2010-ready="1" data-preset-yr="${y}">${y}</button>`;
+        btnsHtml += `<button type="button" class="${sampleClass}" style="${sampleStyle}" data-year-2010-grid="1" data-preset-yr="${y}">${y}</button>`;
       }
-      htmlBtns += `<button type="button" class="${sampleClass}" style="${sampleStyle}" data-year-2010-ready="1" data-preset-yr="ALL">Semua (2010-2026)</button>`;
-      presetContainer.innerHTML = htmlBtns;
+      if (hasSemuaInside) {
+        btnsHtml += `<button type="button" class="${sampleClass}" style="${sampleStyle}" data-year-2010-grid="1" data-preset-yr="ALL">Semua (2010-2026)</button>`;
+      }
+      presetRow.innerHTML = btnsHtml;
 
-      presetContainer.addEventListener('click', function (ev) {
+      presetRow.addEventListener('click', function (ev) {
         const clicked = ev.target && ev.target.closest ? ev.target.closest('button[data-preset-yr]') : null;
         if (!clicked) return;
         const yrTag = clicked.getAttribute('data-preset-yr');
-        const startY = yrTag === 'ALL' ? '2010' : yrTag;
-        const endY = yrTag === 'ALL' ? '2026' : yrTag;
-        const endDay = yrTag === 'ALL' ? '16' : '31';
-        const previewStr = yrTag === 'ALL'
-          ? '01/01/2010 - 16/12/2026'
-          : `01/01/${yrTag} - 31/12/${yrTag}`;
+        const isAll = yrTag === 'ALL';
+        const startY = isAll ? '2010' : yrTag;
+        const endY = isAll ? '2026' : yrTag;
+        const endDay = isAll ? '16' : '31';
+        const previewStr = isAll ? '01/01/2010 - 16/12/2026' : `01/01/${yrTag} - 31/12/${yrTag}`;
 
-        // Sorot tombol aktif
-        presetContainer.querySelectorAll('button[data-preset-yr]').forEach((b) => {
+        modal.querySelectorAll('button[data-preset-yr], button[data-semua-2010]').forEach((b) => {
           b.style.background = (b === clicked) ? '#f59e0b' : '';
           b.style.color = (b === clicked) ? '#0f172a' : '';
         });
 
-        // Set dropdown tahun & bulan mulai/akhir
-        const selectsNow = Array.from(modal.querySelectorAll('select'));
-        selectsNow.forEach(populateYearOptions2010To2026);
-        const ySelects = selectsNow.filter((s) => Array.from(s.options).some((o) => o.value === '2010'));
-        const mSelects = selectsNow.filter((s) => !ySelects.includes(s));
-
-        if (mSelects.length >= 2) {
-          mSelects[0].selectedIndex = 0; // Januari
-          mSelects[0].dispatchEvent(new Event('change', { bubbles: true }));
-          mSelects[1].selectedIndex = 11; // Desember
-          mSelects[1].dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        if (ySelects.length >= 2) {
-          ySelects[0].value = startY;
-          ySelects[0].dispatchEvent(new Event('change', { bubbles: true }));
-          ySelects[1].value = endY;
-          ySelects[1].dispatchEvent(new Event('change', { bubbles: true }));
-        }
-
-        setTimeout(() => {
-          // Klik tanggal mulai (1) dan tanggal akhir (31 atau 16) pada grid tanggal
-          const grids = modal.querySelectorAll('table, [class*="grid"], [class*="days"]');
-          if (grids.length >= 2) {
-            const firstCells = Array.from(grids[0].querySelectorAll('button, td, div, span')).filter(
-              (el) => el.children.length === 0 && (el.textContent || '').trim() === '1' && !/gray|muted|outside|other/i.test(el.className || '')
-            );
-            if (firstCells[0]) firstCells[0].click();
-
-            const secondCells = Array.from(grids[1].querySelectorAll('button, td, div, span')).filter(
-              (el) => el.children.length === 0 && (el.textContent || '').trim() === endDay && !/gray|muted|outside|other/i.test(el.className || '')
-            );
-            if (secondCells.length > 0) secondCells[secondCells.length - 1].click();
-          }
-
-          // Pastikan teks preview di kiri tombol Batalkan/Terapkan terbarui akurat
-          const footerLeaves = Array.from(applyBtn.parentElement.querySelectorAll('*')).filter((el) => el.children.length === 0);
-          for (const leaf of footerLeaves) {
-            if (/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(leaf.textContent || '')) {
-              leaf.textContent = previewStr;
-            }
-          }
-        }, 40);
+        applyYearRangeToModal(modal, startY, endY, endDay, previewStr);
       });
+    }
+
+    // 3. Jika tombol "Semua (2010-2026)" berada di baris terpisah di bawah presetRow, hubungkan aksinya ke 2010-2026
+    const semuaBtn = Array.from(modal.querySelectorAll('button')).find(
+      (b) => /Semua\s*\(20(?:10|20)-2026\)/i.test(b.textContent || '') && !b.hasAttribute('data-preset-yr')
+    );
+    if (semuaBtn && !semuaBtn.hasAttribute('data-semua-2010')) {
+      semuaBtn.textContent = 'Semua (2010-2026)';
+      semuaBtn.setAttribute('data-semua-2010', '1');
+      semuaBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        modal.querySelectorAll('button[data-preset-yr]').forEach((b) => {
+          b.style.background = '';
+          b.style.color = '';
+        });
+        semuaBtn.style.background = '#f59e0b';
+        semuaBtn.style.color = '#0f172a';
+        applyYearRangeToModal(modal, '2010', '2026', '16', '01/01/2010 - 16/12/2026');
+      }, true);
     }
   }
 
-  setInterval(injectFull2010To2026ModalUI, 180);
+  setInterval(injectFull2010To2026ModalUI, 160);
 })();
