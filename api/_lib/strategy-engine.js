@@ -1,3 +1,4 @@
+import { XAU_H4_2010_2019 } from './xau-archive-2010-2019.js';
 function parseNumericValue(raw) {
   if (raw === null || raw === undefined) return null;
   const str = String(raw).trim();
@@ -177,6 +178,20 @@ export function applyMonthlyStrategyRules(sortedEvents, initialPrevTrend = 'BUY'
 
 
 // === AUTO BREAK-EVEN (1:1) & ENHANCED TELEMETRY ENGINE ===
+function __normSec(val) {
+  if (val === undefined || val === null || val === '') return 0;
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+  }
+  const s = String(val).trim();
+  if (/^\d+$/.test(s)) {
+    const n = Number(s);
+    return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+  }
+  const ms = Date.parse(s.replace(/\s*WIB$/i, '+07:00').replace(' ', 'T'));
+  return Number.isNaN(ms) ? 0 : Math.floor(ms / 1000);
+}
+
 function __formatWibFromSec(sec) {
   if (!sec || !Number.isFinite(Number(sec))) return '';
   const d = new Date((Number(sec) + 7 * 3600) * 1000);
@@ -192,14 +207,35 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
   const tpPipsDefault = Math.max(1, Number(options.tpPips || resultObj.tpPips || 400));
   const pipSize = 0.1;
 
-  const candles = Array.isArray(candlesInput) && candlesInput.length > 0
+  // Gabungkan arsip statis 2010-2019 + chartCandles dalam satuan detik yang seragam
+  const rawCandles = Array.isArray(candlesInput) && candlesInput.length > 0
     ? candlesInput
     : (Array.isArray(resultObj.chartCandles) ? resultObj.chartCandles : []);
+
+  const candleMap = new Map();
+  if (typeof XAU_H4_2010_2019 !== 'undefined' && Array.isArray(XAU_H4_2010_2019)) {
+    for (let i = 0; i < XAU_H4_2010_2019.length; i++) {
+      const r = XAU_H4_2010_2019[i];
+      const tSec = __normSec(r[0]);
+      if (tSec > 0) {
+        candleMap.set(tSec, { time: tSec, open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]) });
+      }
+    }
+  }
+  for (let i = 0; i < rawCandles.length; i++) {
+    const c = rawCandles[i];
+    if (!c) continue;
+    const tSec = __normSec(c.time ?? c.timestamp);
+    if (tSec > 0) {
+      candleMap.set(tSec, { time: tSec, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) });
+    }
+  }
+  const candles = Array.from(candleMap.values()).sort((a, b) => a.time - b.time);
 
   const rawTrades = Array.isArray(resultObj.trades) ? resultObj.trades : [];
   if (rawTrades.length === 0) return resultObj;
 
-  const candleTimes = candles.map((c) => Number(c.time));
+  const candleTimes = candles.map((c) => c.time);
   const findCandleIdx = (targetSec) => {
     let lo = 0, hi = candleTimes.length - 1, ans = -1;
     while (lo <= hi) {
@@ -224,9 +260,8 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
     const item = Object.assign({}, tr);
     const statusStr = String(item.tradeStatus || item.status || '').toUpperCase();
     const entryPrice = Number(item.entryPrice || 0);
-    const entrySec = Number(item.entryCandleTimeSec || item.entryTime || 0);
+    const entrySec = __normSec(item.entryCandleTimeSec ?? item.entryTime ?? item.newsCandleTimeSec);
 
-    // Pertahankan sinyal yang tidak tereksekusi (expired / pantangan / no entry) apa adanya
     if (entryPrice <= 0 || entrySec <= 0 || /EXPIRE|SKIP|PANTANG|NO_ENTRY|NONE/.test(statusStr)) {
       return item;
     }
@@ -245,7 +280,7 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
     const beTriggerPrice = Number((isBuy ? entryPrice + riskDist : entryPrice - riskDist).toFixed(2));
 
     let outcome = String(item.outcome || '').toUpperCase();
-    let exitSec = Number(item.exitCandleTimeSec || item.exitTime || entrySec);
+    let exitSec = __normSec(item.exitCandleTimeSec ?? item.exitTime) || entrySec;
     let exitWIB = item.exitWIB || '';
     let exitPrice = Number(item.exitPrice || 0);
     let beTriggered = false;
@@ -258,11 +293,11 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
       let resolved = false;
       for (let i = startIdx; i < candles.length; i++) {
         const bar = candles[i];
-        const bHigh = Number(bar.high);
-        const bLow = Number(bar.low);
-        const bOpen = Number(bar.open);
-        const bClose = Number(bar.close);
-        const bTime = Number(bar.time);
+        const bHigh = bar.high;
+        const bLow = bar.low;
+        const bOpen = bar.open;
+        const bClose = bar.close;
+        const bTime = bar.time;
         durationBars = (i - startIdx) + 1;
 
         if (!beTriggered) {
@@ -320,7 +355,6 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
             break;
           }
         } else {
-          // Posisi sudah BE (SL berada di Entry)
           const hitBeExit = isBuy ? (bLow <= entryPrice) : (bHigh >= entryPrice);
           const hitTp = isBuy ? (bHigh >= tpPrice) : (bLow <= tpPrice);
 
@@ -351,8 +385,8 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
 
       if (!resolved && candles.length > 0) {
         const lastBar = candles[candles.length - 1];
-        exitPrice = Number(lastBar.close);
-        exitSec = Number(lastBar.time);
+        exitPrice = lastBar.close;
+        exitSec = lastBar.time;
         const diff = Math.round(((isBuy ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / pipSize));
         outcome = diff > 0 ? 'WIN' : (diff === 0 ? 'BE' : 'LOSS');
       }
@@ -378,7 +412,7 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
       side,
       indicator: item.code || 'MACRO',
       newsTitle: item.event || item.code || 'Rilis Makro USD',
-      newsTime: Number(item.newsCandleTimeSec || entrySec),
+      newsTime: __normSec(item.newsCandleTimeSec) || entrySec,
       entryTime: entrySec,
       exitTime: exitSec,
       exitCandleTimeSec: exitSec,
