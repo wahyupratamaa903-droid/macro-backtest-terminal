@@ -1,36 +1,61 @@
 
 function __dedupeMacroEventsList(list) {
   if (!Array.isArray(list)) return [];
+  const hasVal = (v) => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
   const getCat = (ev) => {
-    const s = `${ev.code || ''} ${ev.indicator || ''} ${ev.event || ''} ${ev.title || ''}`.toUpperCase();
-    if (s.includes('NFP') || s.includes('NON-FARM') || s.includes('NONFARM')) return 'NFP';
-    if (s.includes('CPI') || s.includes('CONSUMER PRICE')) return 'CPI';
-    if (s.includes('FOMC') || s.includes('FEDERAL FUNDS') || s.includes('RATE') || s.includes('BUNGA')) return 'FOMC';
+    const c = String(ev.code || ev.category || '').toUpperCase().trim();
+    if (c === 'RATE' || c === 'FOMC' || c === 'FED' || c === 'BUNGA') return 'FOMC';
+    const s = `${ev.code || ''} ${ev.category || ''} ${ev.indicator || ''} ${ev.event || ''} ${ev.title || ''} ${ev.label || ''}`.toUpperCase();
+    if (/\bNFP\b|NON-FARM|NONFARM/.test(s)) return 'NFP';
+    if (/\bCPI\b|CONSUMER PRICE/.test(s)) return 'CPI';
+    if (/\bFOMC\b|FEDERAL FUNDS|FED FUNDS|FED RATE|INTEREST RATE|SUKU BUNGA|\bBUNGA\b|MONETARY POLICY|\bFFR\b/.test(s)) return 'FOMC';
     return 'OTHER';
   };
   const getTs = (ev) => {
+    const rawT = Number(ev.time ?? ev.timeSec ?? ev.timestampSec ?? ev.timestamp);
+    if (Number.isFinite(rawT) && rawT > 1e9) {
+      return rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+    }
     const d = String(ev.dateISO || ev.date || '').trim();
-    const t = String(ev.timeWIB || ev.wib || '20:30').replace(/\s*WIB/i, '').trim();
+    const t = String(ev.timeWIB || ev.wib || '20:30').replace(/\s*WIB/i, '').replace('.', ':').trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
       const hhmm = /^\d{1,2}:\d{2}$/.test(t) ? t.padStart(5, '0') : '20:30';
-      const ms = Date.parse(`${d}T${hhmm}:00Z`);
+      const ms = Date.parse(`${d}T${hhmm}:00+07:00`);
       if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
     }
-    return Number(ev.timeSec || ev.timestamp || 0);
+    return 0;
   };
-  const scoreEvent = (ev) => {
+  const getWibHm = (ev, ts) => {
+    const rawW = String(ev.timeWIB || ev.wib || '').replace(/\s*WIB/i, '').replace('.', ':').trim();
+    if (/^\d{1,2}:\d{2}$/.test(rawW)) return rawW.padStart(5, '0');
+    if (Number.isFinite(ts) && ts > 1e9) {
+      try {
+        return new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false
+        }).format(new Date(ts * 1000));
+      } catch (_) {}
+    }
+    return '';
+  };
+  const scoreEvent = (ev, cat, ts) => {
     let sc = 0;
-    const title = String(ev.event || ev.title || '');
-    if (title.length > 6) sc += 4;
-    if (ev.forecast !== undefined && ev.forecast !== null && String(ev.forecast).trim() !== '' && String(ev.forecast) !== '-') sc += 2;
-    if (ev.previous !== undefined && ev.previous !== null && String(ev.previous).trim() !== '' && String(ev.previous) !== '-') sc += 2;
-    const wib = String(ev.timeWIB || '');
-    if (/^(19:30|20:30|01:00|02:00)/.test(wib)) sc += 1;
+    const title = String(ev.event || ev.title || '').trim();
+    const titleUp = title.toUpperCase();
+    if (/NON-FARM|NONFARM|CPI Y\/Y|FED FUNDS|FEDERAL FUNDS/.test(titleUp)) sc += 6;
+    if (title.length > 6 && !/^(NFP|CPI|BUNGA|FOMC)$/.test(titleUp)) sc += 4;
+    if (hasVal(ev.actual)) sc += 3;
+    if (hasVal(ev.forecast)) sc += 2;
+    if (hasVal(ev.previous)) sc += 2;
+    if (hasVal(ev.actual) && hasVal(ev.previous) && String(ev.actual).trim() === String(ev.previous).trim() && title.length <= 5) sc -= 3;
+    const hm = getWibHm(ev, ts);
+    if ((cat === 'NFP' || cat === 'CPI') && /^(19:30|20:30)$/.test(hm)) sc += 2;
+    if (cat === 'FOMC' && /^(01:00|02:00|00:00)$/.test(hm)) sc += 2;
     return sc;
   };
   const sorted = [...list].sort((a, b) => getTs(a) - getTs(b));
   const out = [];
   for (const ev of sorted) {
+    if (!ev) continue;
     const cat = getCat(ev);
     const ts = getTs(ev);
     if (cat === 'OTHER' || !ts) {
@@ -40,7 +65,7 @@ function __dedupeMacroEventsList(list) {
     const dupIdx = out.findIndex((prev) => getCat(prev) === cat && Math.abs(ts - getTs(prev)) <= 48 * 3600);
     if (dupIdx === -1) {
       out.push(ev);
-    } else if (scoreEvent(ev) > scoreEvent(out[dupIdx])) {
+    } else if (scoreEvent(ev, cat, ts) > scoreEvent(out[dupIdx], cat, getTs(out[dupIdx]))) {
       out[dupIdx] = ev;
     }
   }
@@ -512,7 +537,7 @@ const INITIAL_BALANCE = 10000;
       const t = String(title || '').toLowerCase();
       if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
       if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
-      if (/federal funds|fed funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
+      if (/federal funds|fed funds|fomc|interest rate|suku bunga|\bbunga\b|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
       return 'MAKRO';
     }
 
@@ -824,7 +849,7 @@ const INITIAL_BALANCE = 10000;
           const norm = normalizeEventClient(rawEv);
           if (norm) eMap.set(`${norm.time}-${norm.category}`, norm);
         }
-        rawArchiveEvents = Array.from(eMap.values()).sort((a, b) => a.time - b.time);
+        rawArchiveEvents = __dedupeMacroEventsList(Array.from(eMap.values()).filter((e) => e && Number.isFinite(Number(e.time)) && Number(e.time) > 0)).sort((a, b) => Number(a.time) - Number(b.time));
 
         applySelectedDateRange(true);
 

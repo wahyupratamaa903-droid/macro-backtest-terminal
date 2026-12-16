@@ -16,7 +16,7 @@
     // Data penuh untuk evaluasi & Lab Probabilitas
     allCandlesMap: new Map(),
     allNewsMap: new Map(),
-    chartIsWibShifted: true,
+    chartIsWibShifted: false,
 
     // State machine real-time candle-by-candle
     lastProcessedBarTime: 0,
@@ -60,8 +60,7 @@
           state.chartIsWibShifted = true;
         } else if (it.time !== undefined && it.time !== null) {
           t = normSec(it.time);
-          const sh = detectWibShift(t);
-          if (sh !== null) state.chartIsWibShifted = sh;
+          state.chartIsWibShifted = false;
         } else if (it.openTime !== undefined) {
           const utcSec = normSec(it.openTime);
           t = state.chartIsWibShifted ? utcSec + 7 * 3600 : utcSec;
@@ -76,10 +75,16 @@
   function ingestNews(arr) {
     if (!Array.isArray(arr) || !arr.length) return;
     const scoreEv = (ev) => {
+      const hasVal = (v) => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
+      const title = String(ev.event || ev.title || '').trim();
+      const titleUp = title.toUpperCase();
       let s = 0;
-      if (String(ev.event || ev.title || '').length > 6) s += 4;
-      if (ev.forecast !== undefined && ev.forecast !== null && String(ev.forecast).trim() !== '' && String(ev.forecast) !== '-') s += 2;
-      if (ev.previous !== undefined && ev.previous !== null && String(ev.previous).trim() !== '' && String(ev.previous) !== '-') s += 2;
+      if (/NON-FARM|NONFARM|CPI Y\/Y|FED FUNDS|FEDERAL FUNDS/.test(titleUp)) s += 6;
+      if (title.length > 6 && !/^(NFP|CPI|BUNGA|FOMC)$/.test(titleUp)) s += 4;
+      if (hasVal(ev.actual)) s += 3;
+      if (hasVal(ev.forecast)) s += 2;
+      if (hasVal(ev.previous)) s += 2;
+      if (hasVal(ev.actual) && hasVal(ev.previous) && String(ev.actual).trim() === String(ev.previous).trim() && title.length <= 5) s -= 3;
       return s;
     };
     for (let i = 0; i < arr.length; i++) {
@@ -210,16 +215,16 @@
 
   function parseEventTimeSec(ev) {
     if (!ev) return 0;
+    const raw = normSec(ev.time ?? ev.timeSec ?? ev.timestampSec ?? ev.newsCandleTimeSec ?? ev.timestamp);
+    if (raw > 1e9) return raw;
     const dateStr = String(ev.dateISO || ev.date || '').trim();
-    const timeStr = String(ev.timeWIB || ev.wib || '20:30').replace(/\s*WIB/i, '').trim();
+    const timeStr = String(ev.timeWIB || ev.wib || '20:30').replace(/\s*WIB/i, '').replace('.', ':').trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       const hhmm = /^\d{1,2}:\d{2}$/.test(timeStr) ? timeStr.padStart(5, '0') : '20:30';
-      const tz = state.chartIsWibShifted ? 'Z' : '+07:00';
-      const ms = Date.parse(`${dateStr}T${hhmm}:00${tz}`);
+      const ms = Date.parse(`${dateStr}T${hhmm}:00+07:00`);
       if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
     }
-    const raw = normSec(ev.timeSec ?? ev.timestampSec ?? ev.newsCandleTimeSec ?? ev.timestamp ?? ev.time);
-    return raw > 0 ? (state.chartIsWibShifted ? raw + 7 * 3600 : raw) : 0;
+    return 0;
   }
 
   function parseNum(v) {
@@ -230,10 +235,12 @@
   }
 
   function classifyCode(ev) {
-    const s = `${ev.code || ''} ${ev.indicator || ''} ${ev.event || ''} ${ev.title || ''}`.toUpperCase();
-    if (s.includes('NFP') || s.includes('NON-FARM') || s.includes('NONFARM')) return 'NFP';
-    if (s.includes('CPI') || s.includes('CONSUMER PRICE')) return 'CPI';
-    if (s.includes('FOMC') || s.includes('FEDERAL FUNDS') || s.includes('RATE') || s.includes('BUNGA')) return 'FOMC';
+    const c = String(ev.code || ev.category || '').toUpperCase().trim();
+    if (c === 'RATE' || c === 'FOMC' || c === 'FED' || c === 'BUNGA') return 'FOMC';
+    const s = `${ev.code || ''} ${ev.category || ''} ${ev.indicator || ''} ${ev.event || ''} ${ev.title || ''} ${ev.label || ''}`.toUpperCase();
+    if (/\bNFP\b|NON-FARM|NONFARM/.test(s)) return 'NFP';
+    if (/\bCPI\b|CONSUMER PRICE/.test(s)) return 'CPI';
+    if (/\bFOMC\b|FEDERAL FUNDS|FED FUNDS|FED RATE|INTEREST RATE|SUKU BUNGA|\bBUNGA\b|MONETARY POLICY|\bFFR\b/.test(s)) return 'FOMC';
     return 'OTHER';
   }
 

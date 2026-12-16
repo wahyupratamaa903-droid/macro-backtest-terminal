@@ -216,7 +216,7 @@
         const isSell = dirRaw.includes('SELL');
 
         netPnl += pnl;
-        netPips += pips;
+        netPips += Number.isFinite(Number(pips)) ? Number(pips) : 0;
         totalBars += bars;
 
         curBal += pnl;
