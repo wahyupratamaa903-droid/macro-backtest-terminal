@@ -3330,8 +3330,8 @@ window.__XAU_SIM_BRIDGE__ = {
       : (typeof accountBalance !== 'undefined') ? Number(accountBalance) : 10000;
     const initBal = (typeof initialBalance !== 'undefined') ? Number(initialBalance)
       : (typeof startBalance !== 'undefined') ? Number(startBalance) : 10000;
-    const trades = (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
-      : (typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) ? tradeHistory : [];
+    const trades = ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
+      : (typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) ? tradeHistory : []);
     const openPos = (typeof openPositions !== 'undefined' && Array.isArray(openPositions)) ? openPositions : [];
     return {
       balance: bal,
@@ -3465,6 +3465,9 @@ window.__XAU_SIM_BRIDGE__ = {
 
         if (typeof buildDemoTrades === 'function') { try { buildDemoTrades(); } catch (_) {} }
     if (typeof enrichTradesWithNews === 'function') { try { enrichTradesWithNews(); } catch (_) {} }
+    if (typeof hydratePersistentJournal === 'function') { try { hydratePersistentJournal(); } catch (_) {} }
+    if (typeof persistJournalNow === 'function') { try { persistJournalNow(); } catch (_) {} }
+    if (typeof syncJournalToNeonSilent === 'function') { try { syncJournalToNeonSilent(); } catch (_) {} }
     if (typeof hydratePersistentJournal === 'function') { try { hydratePersistentJournal(); } catch (_) {} }
     if (typeof persistJournalNow === 'function') { try { persistJournalNow(); } catch (_) {} }
     if (typeof syncJournalToNeonSilent === 'function') { try { syncJournalToNeonSilent(); } catch (_) {} }
@@ -4410,6 +4413,44 @@ window.__XAU_SIM_BRIDGE__ = {
 <script id="sessionIsolationEngine">
 (function () {
   const SESSIONS_STORAGE_KEY = 'xau_replay_isolated_sessions_v1';
+
+  // === ISOLATED /api/db-journal ROUTER (CEGAH KEBOCORAN JURNAL GLOBAL ANTAR SESI) ===
+  const prevFetchForJournal = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    const method = (init && init.method ? init.method : 'GET').toUpperCase();
+    if (url.includes('/api/db-journal')) {
+      try {
+        const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+        const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+        const list = rawList ? JSON.parse(rawList) : [];
+        const activeSes = list.find((s) => s.id === activeId) || list[0];
+        if (method === 'GET') {
+          const trades = activeSes && Array.isArray(activeSes.closedTrades) ? activeSes.closedTrades : [];
+          return new Response(JSON.stringify({ ok: true, trades, journal: trades, data: trades }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        if (method === 'POST' && activeSes) {
+          const body = init && init.body ? JSON.parse(init.body) : {};
+          const incoming = Array.isArray(body.trades) ? body.trades
+            : (Array.isArray(body.journal) ? body.journal : null);
+          if (incoming) {
+            activeSes.closedTrades = incoming;
+            activeSes.updatedAt = new Date().toISOString();
+            localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+          }
+          return new Response(JSON.stringify({ ok: true, storage: 'session-isolated' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+      } catch (_) {}
+    }
+    return prevFetchForJournal(input, init);
+  };
+
   const ACTIVE_SESSION_KEY = 'xau_replay_active_session_id_v1';
 
   let sessionsStore = [];
@@ -5014,6 +5055,99 @@ window.__XAU_SIM_BRIDGE__ = {
       activeSessionId = sessionsStore[0].id;
     }
 
+
+  function getTradeYear(tr) {
+    if (!tr || typeof tr !== 'object') return null;
+    const raw = tr.entryTime ?? tr.openTime ?? tr.exitTime ?? tr.closeTime ?? tr.time ?? tr.timestamp ?? '';
+    if (typeof raw === 'number') {
+      const ms = raw > 1e11 ? raw : raw * 1000;
+      const d = new Date(ms);
+      return Number.isNaN(d.getTime()) ? null : d.getUTCFullYear();
+    }
+    const str = String(raw).trim();
+    const m = str.match(/\b(20\d{2})-\d{2}-\d{2}/);
+    if (m) return Number(m[1]);
+    if (/^\d+$/.test(str)) {
+      const num = Number(str);
+      const ms = num > 1e11 ? num : num * 1000;
+      const d = new Date(ms);
+      return Number.isNaN(d.getTime()) ? null : d.getUTCFullYear();
+    }
+    return null;
+  }
+
+  function inferTargetYearForSession(ses) {
+    const nameMatch = String(ses.name || '').match(/\b(20\d{2})\b/);
+    if (nameMatch) return Number(nameMatch[1]);
+    if (ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso.slice(0, 4) === ses.appliedEndIso.slice(0, 4)) {
+      const yr = Number(ses.appliedStartIso.slice(0, 4));
+      if (yr !== 2020) return yr;
+    }
+    return null;
+  }
+
+  function cleanLeakedTradesBySessionYear(list) {
+    if (!Array.isArray(list) || !list.length) return { sessions: list, changed: false };
+    try {
+      if (!localStorage.getItem('xau_replay_sessions_backup_preclean_v1')) {
+        localStorage.setItem('xau_replay_sessions_backup_preclean_v1', JSON.stringify(list));
+      }
+    } catch (_) {}
+
+    let changed = false;
+    const updated = list.map((ses) => {
+      const trades = Array.isArray(ses.closedTrades) ? ses.closedTrades : [];
+      const targetYear = inferTargetYearForSession(ses);
+      let nextSes = { ...ses };
+
+      // Selaraskan rentang tanggal sesi jika namanya mengandung tahun spesifik (mis. "2026", "2022", "2021")
+      if (targetYear && nextSes.appliedStartIso === '2020-01-01' && targetYear !== 2020) {
+        nextSes.appliedStartIso = `${targetYear}-01-01`;
+        nextSes.appliedEndIso = `${targetYear}-12-31`;
+        changed = true;
+      }
+
+      if (!trades.length) return nextSes;
+
+      // 1. Deduplikasi transaksi kembar di dalam sesi yang sama
+      const seenKeys = new Set();
+      const deduped = [];
+      for (const tr of trades) {
+        const key = `${tr.entryTime ?? tr.time ?? ''}|${tr.type ?? tr.side ?? ''}|${tr.entryPrice ?? tr.entry ?? ''}|${tr.exitPrice ?? tr.exit ?? ''}|${tr.pnl ?? tr.profit ?? 0}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          deduped.push(tr);
+        }
+      }
+
+      // 2. Jika sesi punya tahun spesifik (mis. 2022 atau 2021), buang trade tahun lain yang bocor (mis. 2026)
+      const filtered = targetYear
+        ? deduped.filter((tr) => {
+            const ty = getTradeYear(tr);
+            return !ty || ty === targetYear;
+          })
+        : deduped;
+
+      if (filtered.length !== trades.length) {
+        changed = true;
+        const initBal = Number(nextSes.initialBalance) || 10000;
+        const netPnl = filtered.reduce((acc, t) => acc + (Number(t.pnl ?? t.profit ?? 0) || 0), 0);
+        nextSes.closedTrades = filtered;
+        nextSes.balance = initBal + netPnl;
+        nextSes.updatedAt = new Date().toISOString();
+      }
+      return nextSes;
+    });
+
+    return { sessions: updated, changed };
+  }
+
+    const cleanRes = cleanLeakedTradesBySessionYear(sessionsStore);
+    sessionsStore = cleanRes.sessions;
+    if (cleanRes.changed) {
+      persistAllSessionsLocal();
+      sessionsStore.forEach((s) => scheduleCloudAutoSave(s));
+    }
     const activeObj = sessionsStore.find((s) => s.id === activeSessionId);
     renderSessionSelectorUI();
     if (activeObj) scheduleCloudAutoSave(activeObj);
