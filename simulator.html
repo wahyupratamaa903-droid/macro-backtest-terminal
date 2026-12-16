@@ -3470,7 +3470,7 @@ window.__XAU_SIM_BRIDGE__ = {
     if (typeof syncJournalToNeonSilent === 'function') { try { syncJournalToNeonSilent(); } catch (_) {} }
     if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
       try { window.__SYNC_ISOLATED_ANALYTICS__(initBal, targetTrades); } catch (_) {}
-    } catch (_) {} }
+    }
     if (typeof renderReplayState === 'function' && typeof allCandles !== 'undefined' && allCandles.length) {
       try { renderReplayState(true); } catch (_) {}
     }
@@ -4594,7 +4594,7 @@ window.__XAU_SIM_BRIDGE__ = {
           timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit'
         }).format(new Date());
         if (statusEl) {
-          statusEl.textContent = (data.storage === 'supabase' || data.storage === 'neon-postgres')
+          statusEl.textContent = (data.storage === 'supabase' || (data.storage === 'supabase' || data.storage === 'neon-postgres'))
             ? `☁️ Tersimpan (${hhmm} WIB)`
             : `💾 Lokal (${hhmm} WIB)`;
         }
