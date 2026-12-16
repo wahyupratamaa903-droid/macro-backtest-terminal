@@ -19,7 +19,7 @@ window.__GET_INITIAL_SAVED_RANGE__ = function () {
     const list = sesRaw ? JSON.parse(sesRaw) : [];
     const ses = Array.isArray(list) ? list.find((item) => item.id === activeId) : null;
     if (ses) {
-      if (ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2020-01-01') {
+      if (ses.appliedStartIso && ses.appliedEndIso && ses.appliedStartIso !== '2010-01-01') {
         const s = ses.appliedStartIso.split('-');
         const e = ses.appliedEndIso.split('-');
         return {
@@ -28,7 +28,7 @@ window.__GET_INITIAL_SAVED_RANGE__ = function () {
           rangeText: ses.savedRangeText || `${s[2]}/${s[1]}/${s[0]} - ${e[2]}/${e[1]}/${e[0]}`
         };
       }
-      const yrMatch = String(ses.name || '').match(/\b(202[0-6])\b/);
+      const yrMatch = String(ses.name || '').match(/\b(201\d|202[0-6])\b/);
       if (yrMatch) {
         const yr = yrMatch[1];
         return {
@@ -161,7 +161,7 @@ const INITIAL_BALANCE = 10000;
         const ySel = document.getElementById(yId);
         mSel.innerHTML = MONTH_NAMES_ID.map((name, idx) => `<option value="${idx}">${name}</option>`).join('');
         let yrs = '';
-        for (let y = 2020; y <= 2026; y++) {
+        for (let y = 2010; y <= 2026; y++) {
           yrs += `<option value="${y}">${y}</option>`;
         }
         ySel.innerHTML = yrs;
@@ -181,7 +181,7 @@ const INITIAL_BALANCE = 10000;
         btn.onclick = () => {
           const val = btn.dataset.presetYr;
           if (val === 'ALL') {
-            tempStartIso = '2020-01-01';
+            tempStartIso = '2010-01-01';
             tempEndIso = TODAY_ISO;
             leftViewYear = 2020; leftViewMonth = 0;
             rightViewYear = 2026; rightViewMonth = 11;
@@ -745,7 +745,7 @@ const INITIAL_BALANCE = 10000;
 
       try {
         const [stratRes, newsRes, histRes] = await Promise.allSettled([
-          fetch('/api/xau-strategy?startYear=2020&endYear=2026'),
+          fetch('/api/xau-strategy?startYear = 2010&endYear=2026'),
           fetch('/api/replay-news'),
           fetch('/api/history')
         ]);
@@ -2119,4 +2119,151 @@ window.__XAU_SIM_BRIDGE__ = {
   window.__SANITIZE_ALL_SESSIONS_NOW__();
   setTimeout(() => window.__SANITIZE_ALL_SESSIONS_NOW__(), 400);
   setTimeout(() => window.__SANITIZE_ALL_SESSIONS_NOW__(), 1500);
+})();
+
+
+// === CALENDAR 2010-2026 EXPANDER & INVERTED RANGE GUARD ===
+(function () {
+  function repairInvertedSavedLocks() {
+    try {
+      const locksRaw = localStorage.getItem('xau_session_calendar_lock_v3');
+      if (locksRaw) {
+        const locks = JSON.parse(locksRaw);
+        let changed = false;
+        for (const k of Object.keys(locks)) {
+          const item = locks[k];
+          if (item && item.startIso && item.endIso && item.endIso < item.startIso) {
+            const yr = item.startIso.slice(0, 4);
+            item.endIso = `${yr}-12-31`;
+            item.rangeText = `01/01/${yr} - 31/12/${yr}`;
+            changed = true;
+          }
+        }
+        if (changed) localStorage.setItem('xau_session_calendar_lock_v3', JSON.stringify(locks));
+      }
+
+      const sesRaw = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      if (sesRaw) {
+        const list = JSON.parse(sesRaw);
+        let sesChanged = false;
+        if (Array.isArray(list)) {
+          for (const s of list) {
+            if (s && s.appliedStartIso && s.appliedEndIso && s.appliedEndIso < s.appliedStartIso) {
+              const yr = s.appliedStartIso.slice(0, 4);
+              s.appliedEndIso = `${yr}-12-31`;
+              s.savedRangeText = `01/01/${yr} - 31/12/${yr}`;
+              sesChanged = true;
+            }
+          }
+        }
+        if (sesChanged) localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+      }
+    } catch (_) {}
+  }
+  repairInvertedSavedLocks();
+
+  function ensureFullYearSelectOptions(sel) {
+    if (!sel) return;
+    const existing = new Set(Array.from(sel.options).map((o) => String(o.value).trim()));
+    if (!existing.has('2020') && !existing.has('2024') && !existing.has('2026')) return;
+    if (existing.has('2010') && existing.has('2026') && existing.size >= 17) return;
+
+    const currentVal = sel.value;
+    sel.innerHTML = '';
+    for (let y = 2010; y <= 2026; y++) {
+      const opt = document.createElement('option');
+      opt.value = String(y);
+      opt.textContent = String(y);
+      sel.appendChild(opt);
+    }
+    if (currentVal && Array.from(sel.options).some((o) => o.value === currentVal)) {
+      sel.value = currentVal;
+    }
+  }
+
+  function enhanceCalendarModal2010To2026() {
+    const btns = Array.from(document.querySelectorAll('button'));
+    const applyBtn = btns.find((b) => (b.textContent || '').trim() === 'Terapkan' && b.offsetParent !== null);
+    if (!applyBtn) return;
+
+    let modal = applyBtn.parentElement;
+    while (modal && modal !== document.body) {
+      if ((modal.textContent || '').includes('Batal') && (modal.textContent || '').includes('Terapkan')) break;
+      modal = modal.parentElement;
+    }
+    if (!modal || modal === document.body) return;
+
+    // 1. Pastikan SEMUA <select> tahun di dalam modal punya opsi lengkap 2010 s/d 2026
+    const selects = Array.from(modal.querySelectorAll('select'));
+    const yearSelects = selects.filter((s) => Array.from(s.options).some((o) => /^202\d$/.test(o.value)));
+    yearSelects.forEach(ensureFullYearSelectOptions);
+
+    // 2. Perbaiki tombol preset tahun (2010..2026) & Semua (2010-2026) jika belum lengkap
+    const preset2020Btn = Array.from(modal.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === '2020');
+    if (preset2020Btn && preset2020Btn.parentElement && !preset2020Btn.parentElement.__expanded2010) {
+      const wrap = preset2020Btn.parentElement;
+      wrap.__expanded2010 = true;
+
+      // Tambahkan tombol 2010..2019 sebelum tombol 2020 dengan gaya yang sama
+      for (let y = 2010; y <= 2019; y++) {
+        if (!Array.from(wrap.querySelectorAll('button')).some((b) => (b.textContent || '').trim() === String(y))) {
+          const cloneBtn = preset2020Btn.cloneNode(true);
+          cloneBtn.textContent = String(y);
+          cloneBtn.removeAttribute('id');
+          if (cloneBtn.dataset && cloneBtn.dataset.year) cloneBtn.dataset.year = String(y);
+          wrap.insertBefore(cloneBtn, preset2020Btn);
+        }
+      }
+
+      // Perbarui teks tombol "Semua (2020-2026)" -> "Semua (2010-2026)"
+      for (const b of Array.from(wrap.querySelectorAll('button'))) {
+        if (/Semua\s*\(2020-2026\)/i.test(b.textContent || '')) {
+          b.textContent = 'Semua (2010-2026)';
+        }
+      }
+
+      // Tangkap klik tombol tahun 2010..2026 & Semua (2010-2026) agar tanggal akhir SELALU 31/12/YYYY (tidak pernah 2024)
+      wrap.addEventListener('click', function (ev) {
+        const clicked = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+        if (!clicked) return;
+        const lbl = (clicked.textContent || '').trim();
+        let startY = null, endY = null;
+        if (/^20(1\d|2[0-6])$/.test(lbl)) {
+          startY = lbl;
+          endY = lbl;
+        } else if (/^Semua/i.test(lbl)) {
+          startY = '2010';
+          endY = '2026';
+        }
+        if (!startY || !endY) return;
+
+        setTimeout(() => {
+          const ySels = Array.from(modal.querySelectorAll('select')).filter((s) =>
+            Array.from(s.options).some((o) => /^202\d$/.test(o.value))
+          );
+          ySels.forEach(ensureFullYearSelectOptions);
+          if (ySels.length >= 2) {
+            if (ySels[0].value !== startY) {
+              ySels[0].value = startY;
+              ySels[0].dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            if (ySels[1].value !== endY) {
+              ySels[1].value = endY;
+              ySels[1].dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+          // Klik tanggal 1 pada kalender mulai & tanggal 31 pada kalender akhir agar preview langsung akurat
+          const dayCells = Array.from(modal.querySelectorAll('button, td, div, span')).filter((el) =>
+            el.children.length === 0 && /^(1|31)$/.test((el.textContent || '').trim())
+          );
+          const firstDay1 = dayCells.find((el) => (el.textContent || '').trim() === '1');
+          const lastDay31 = [...dayCells].reverse().find((el) => (el.textContent || '').trim() === '31');
+          if (firstDay1) firstDay1.click();
+          if (lastDay31) lastDay31.click();
+        }, 30);
+      }, true);
+    }
+  }
+
+  setInterval(enhanceCalendarModal2010To2026, 200);
 })();

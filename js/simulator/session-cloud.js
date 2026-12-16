@@ -56,7 +56,7 @@
   function bridgeGet() {
     return window.__XAU_SIM_BRIDGE__ ? window.__XAU_SIM_BRIDGE__.getState() : {
       balance: 10000, initialBalance: 10000, closedTrades: [], openPositions: [],
-      appliedStartIso: '2020-01-01', appliedEndIso: '2020-12-31', currentIndex: 0, rangeStartCursor: 0
+      appliedStartIso: '2010-01-01', appliedEndIso: '2020-12-31', currentIndex: 0, rangeStartCursor: 0
     };
   }
 
@@ -102,7 +102,7 @@
 
   function computeRangeFromPreset(preset) {
     const curState = bridgeGet();
-    const baseStart = /^\d{4}-\d{2}-\d{2}$/.test(curState.appliedStartIso) ? curState.appliedStartIso : '2020-01-01';
+    const baseStart = /^\d{4}-\d{2}-\d{2}$/.test(curState.appliedStartIso) ? curState.appliedStartIso : '2010-01-01';
 
     if (preset === 'custom') {
       const s = document.getElementById('sessionCustomStartInput').value || '2021-01-01';
@@ -688,7 +688,7 @@
       let nextSes = { ...ses };
 
       // Selaraskan rentang tanggal sesi jika namanya mengandung tahun spesifik (mis. "2026", "2022", "2021")
-      if (targetYear && nextSes.appliedStartIso === '2020-01-01' && targetYear !== 2020) {
+      if (targetYear && nextSes.appliedStartIso === '2010-01-01' && targetYear !== 2020) {
         nextSes.appliedStartIso = `${targetYear}-01-01`;
         nextSes.appliedEndIso = `${targetYear}-12-31`;
         changed = true;
