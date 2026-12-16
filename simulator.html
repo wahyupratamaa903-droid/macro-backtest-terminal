@@ -1104,6 +1104,197 @@
     align-items: start;
   }
 </style>
+<style id="quantLabStyles">
+  .zl-engine-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 7px 10px;
+    background: rgba(6, 10, 18, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 8px;
+    font-size: 10.5px;
+    color: #94a3b8;
+  }
+  .zl-engine-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #38bdf8;
+    font-weight: 700;
+  }
+  .zl-cache-btn {
+    background: rgba(30, 41, 59, 0.9);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .zl-cache-btn:hover { border-color: #38bdf8; color: #fff; }
+
+  .quant-lab-box {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    width: 100%;
+    max-width: 100%;
+  }
+  .quant-tabs-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .quant-tab-btn {
+    background: rgba(15, 23, 42, 0.9);
+    color: #94a3b8;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 8px;
+    padding: 8px 6px;
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .quant-tab-btn.active {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(245, 158, 11, 0.18));
+    border-color: #38bdf8;
+    color: #f8fafc;
+  }
+  .quant-pane { display: none; }
+  .quant-pane.active { display: block; }
+
+  .mc-controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 10.5px;
+  }
+  .mc-stress-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #cbd5e1;
+    cursor: pointer;
+    user-select: none;
+  }
+  .mc-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .mc-stat-box {
+    background: rgba(6, 10, 18, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 8px;
+    padding: 7px 9px;
+    min-width: 0;
+  }
+  .mc-stat-box small {
+    display: block;
+    font-size: 9.5px;
+    color: #94a3b8;
+    margin-bottom: 2px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .mc-stat-box strong {
+    display: block;
+    font-size: 12.5px;
+    color: #f8fafc;
+    font-family: 'JetBrains Mono', monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mc-canvas-wrap {
+    background: rgba(6, 10, 18, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 8px;
+    padding: 8px;
+    width: 100%;
+  }
+  .mc-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 9.5px;
+    color: #94a3b8;
+    margin-top: 6px;
+    justify-content: center;
+  }
+  .mc-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 3px;
+  }
+
+  /* Breakdown per Berita */
+  .news-bd-highlights {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .news-bd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .news-bd-item {
+    background: rgba(6, 10, 18, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .news-bd-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin-bottom: 4px;
+  }
+  .news-bd-bar-bg {
+    width: 100%;
+    height: 5px;
+    background: rgba(30, 41, 59, 0.95);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 5px;
+  }
+  .news-bd-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+  .news-bd-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10px;
+    color: #94a3b8;
+    font-family: 'JetBrains Mono', monospace;
+  }
+</style>
 </head>
 <body>
   <header>
@@ -3125,6 +3316,14 @@ window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) 
 
 // === INTERNAL SESSION ISOLATION BRIDGE ===
 window.__XAU_SIM_BRIDGE__ = {
+  getCandlesAndEvents() {
+    const candles = (typeof allCandles !== 'undefined' && Array.isArray(allCandles)) ? allCandles : [];
+    const events = (typeof macroEvents !== 'undefined' && Array.isArray(macroEvents)) ? macroEvents
+      : ((typeof newsEvents !== 'undefined' && Array.isArray(newsEvents)) ? newsEvents
+        : ((typeof allEvents !== 'undefined' && Array.isArray(allEvents)) ? allEvents
+          : ((typeof calendarEvents !== 'undefined' && Array.isArray(calendarEvents)) ? calendarEvents : [])));
+    return { candles, events };
+  },
   getState() {
     const bal = (typeof balance !== 'undefined') ? Number(balance)
       : (typeof accountBalance !== 'undefined') ? Number(accountBalance) : 10000;
@@ -4052,6 +4251,739 @@ Lihat grafik & jurnal lengkap:`;
     document.addEventListener('DOMContentLoaded', () => setTimeout(attachAnalyticsObserver, 250));
   } else {
     setTimeout(attachAnalyticsObserver, 250);
+  }
+})();
+</script>
+<script id="zeroLatencyQuantEngine">
+(function () {
+  const IDB_NAME = 'xau_macro_terminal_zl_v1';
+  const IDB_STORE = 'kv_cache';
+  const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
+
+  let dbPromise = null;
+  let workerInstance = null;
+  let reqSeq = 1;
+  const pendingReqs = new Map();
+  let lastWorkerLatencyMs = 0;
+  let indexedCandleCount = 0;
+  let cacheStatusLabel = 'Init...';
+  let stressSlippageMode = false;
+  let demoSampleMode = false;
+
+  // === 1. INDEXEDDB PERSISTENT CACHE ===
+  function openZLDatabase() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve) => {
+      if (!window.indexedDB) return resolve(null);
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE, { keyPath: 'key' });
+          }
+        };
+        req.onsuccess = (e) => resolve(e.target.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return dbPromise;
+  }
+
+  async function idbGet(key) {
+    const db = await openZLDatabase();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function idbSet(key, payload) {
+    const db = await openZLDatabase();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put({ key, updatedAt: Date.now(), payload });
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function idbClearAll() {
+    const db = await openZLDatabase();
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  // Intersep fetch GET untuk endpoint data candle/makro agar instan dari IndexedDB (<15ms)
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const method = (init && init.method ? init.method : 'GET').toUpperCase();
+    const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    const isCacheableData = method === 'GET'
+      && !url.includes('/api/replay-sessions')
+      && /candle|ohlc|xau|historical|chart|macro|news|calendar|\.json/i.test(url);
+
+    if (!isCacheableData) {
+      return nativeFetch(input, init);
+    }
+
+    const cacheKey = 'fetch:' + url;
+    const cached = await idbGet(cacheKey);
+    if (cached && cached.payload !== undefined) {
+      cacheStatusLabel = 'IndexedDB HIT';
+      updateZLEngineStrip();
+      // Background refresh jika usia cache > TTL
+      if (Date.now() - (cached.updatedAt || 0) > CACHE_TTL_MS) {
+        nativeFetch(input, init).then(async (freshRes) => {
+          if (freshRes && freshRes.ok) {
+            const freshJson = await freshRes.clone().json();
+            await idbSet(cacheKey, freshJson);
+          }
+        }).catch(() => {});
+      }
+      return new Response(JSON.stringify(cached.payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'X-ZeroLatency-Cache': 'HIT' }
+      });
+    }
+
+    const response = await nativeFetch(input, init);
+    if (response && response.ok) {
+      try {
+        const data = await response.clone().json();
+        await idbSet(cacheKey, data);
+        cacheStatusLabel = 'IndexedDB Synced';
+        updateZLEngineStrip();
+      } catch (_) {}
+    }
+    return response;
+  };
+
+  // === 2. INLINE BLOB WEB WORKER (OFF-THREAD INDEXING + MONTE CARLO 1.000x + NEWS BREAKDOWN) ===
+  const workerSource = `
+    let indexedTimes = new Float64Array(0);
+
+    function classifyNewsCategory(rawLabel) {
+      const s = String(rawLabel || '').trim();
+      if (!s) return 'Pure Price Action / Non-News';
+      if (/non[-\\s]?farm|nfp|payroll/i.test(s)) return 'NFP (Non-Farm Payrolls)';
+      if (/\\bcpi\\b|consumer price|inflation/i.test(s)) return 'CPI (Inflasi y/y & m/m)';
+      if (/fomc|federal funds|fed rate|interest rate|powell/i.test(s)) return 'FOMC / Suku Bunga';
+      if (/ppi|gdp|retail sales|pmi|unemployment|jobless|pce|ism/i.test(s)) return 'Makro USD Lainnya';
+      return 'Pure Price Action / Non-News';
+    }
+
+    function runMonteCarloAndBreakdown(payload) {
+      const t0 = performance.now();
+      const initialBalance = Number(payload.initialBalance) || 10000;
+      const trades = Array.isArray(payload.trades) ? payload.trades : [];
+      const iterations = Number(payload.iterations) || 1000;
+      const stressSlippage = Boolean(payload.stressSlippage);
+
+      // A. Breakdown per Berita
+      const buckets = new Map();
+      const orderedCats = [
+        'NFP (Non-Farm Payrolls)',
+        'CPI (Inflasi y/y & m/m)',
+        'FOMC / Suku Bunga',
+        'Makro USD Lainnya',
+        'Pure Price Action / Non-News'
+      ];
+      orderedCats.forEach((c) => {
+        buckets.set(c, { category: c, count: 0, wins: 0, losses: 0, netPnl: 0, netPips: 0, grossWin: 0, grossLoss: 0 });
+      });
+
+      const pnls = [];
+      for (let i = 0; i < trades.length; i++) {
+        const tr = trades[i];
+        let pnl = Number(tr.pnl ?? tr.profit ?? 0) || 0;
+        const pips = Number(tr.pips ?? 0) || 0;
+        if (stressSlippage) {
+          pnl = pnl > 0 ? pnl * 0.90 : pnl * 1.15;
+        }
+        pnls.push(pnl);
+
+        const cat = classifyNewsCategory(tr.matchedCatalyst || tr.catalyst || tr.event || tr.news || tr.note || '');
+        const b = buckets.get(cat);
+        b.count += 1;
+        b.netPnl += pnl;
+        b.netPips += pips;
+        if (pnl > 0) {
+          b.wins += 1;
+          b.grossWin += pnl;
+        } else if (pnl < 0) {
+          b.losses += 1;
+          b.grossLoss += Math.abs(pnl);
+        }
+      }
+
+      const breakdown = orderedCats
+        .map((c) => {
+          const b = buckets.get(c);
+          const winRate = b.count > 0 ? (b.wins / b.count) * 100 : 0;
+          const pf = b.grossLoss > 0 ? (b.grossWin / b.grossLoss) : (b.grossWin > 0 ? 99.9 : 0);
+          const avgPnl = b.count > 0 ? (b.netPnl / b.count) : 0;
+          return { ...b, winRate, profitFactor: pf, avgPnl };
+        })
+        .filter((b) => b.count > 0);
+
+      // Actual equity curve
+      const actualCurve = [initialBalance];
+      let runActual = initialBalance;
+      for (let i = 0; i < pnls.length; i++) {
+        runActual += pnls[i];
+        actualCurve.push(runActual);
+      }
+
+      // B. Monte Carlo 1.000x Sequence Permutation
+      const n = pnls.length;
+      if (n < 2) {
+        return {
+          elapsedMs: performance.now() - t0,
+          tradeCount: n,
+          actualCurve,
+          breakdown,
+          mc: null
+        };
+      }
+
+      const allPaths = new Array(iterations);
+      const finalEquities = new Float64Array(iterations);
+      const maxDrawdowns = new Float64Array(iterations);
+      let ruinCount50 = 0;
+      const ruinThreshold = initialBalance * 0.5;
+
+      const workArr = new Float64Array(pnls);
+      for (let sim = 0; sim < iterations; sim++) {
+        // Fisher-Yates shuffle
+        for (let i = n - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = workArr[i];
+          workArr[i] = workArr[j];
+          workArr[j] = tmp;
+        }
+
+        const path = new Float64Array(n + 1);
+        path[0] = initialBalance;
+        let eq = initialBalance;
+        let peak = initialBalance;
+        let maxDd = 0;
+        let ruined = false;
+
+        for (let step = 0; step < n; step++) {
+          eq += workArr[step];
+          if (eq < 0) eq = 0;
+          path[step + 1] = eq;
+          if (eq > peak) peak = eq;
+          const dd = peak > 0 ? ((peak - eq) / peak) * 100 : 0;
+          if (dd > maxDd) maxDd = dd;
+          if (eq <= ruinThreshold) ruined = true;
+        }
+
+        allPaths[sim] = path;
+        finalEquities[sim] = eq;
+        maxDrawdowns[sim] = maxDd;
+        if (ruined) ruinCount50++;
+      }
+
+      // Hitung persentil kurva di setiap langkah (P5, P50, P95)
+      const p5Curve = new Array(n + 1);
+      const p50Curve = new Array(n + 1);
+      const p95Curve = new Array(n + 1);
+      const stepSlice = new Float64Array(iterations);
+
+      for (let step = 0; step <= n; step++) {
+        for (let sim = 0; sim < iterations; sim++) {
+          stepSlice[sim] = allPaths[sim][step];
+        }
+        stepSlice.sort();
+        p5Curve[step] = stepSlice[Math.floor(iterations * 0.05)];
+        p50Curve[step] = stepSlice[Math.floor(iterations * 0.50)];
+        p95Curve[step] = stepSlice[Math.floor(iterations * 0.95)];
+      }
+
+      finalEquities.sort();
+      maxDrawdowns.sort();
+
+      const p5Final = finalEquities[Math.floor(iterations * 0.05)];
+      const p50Final = finalEquities[Math.floor(iterations * 0.50)];
+      const p95Final = finalEquities[Math.floor(iterations * 0.95)];
+      const ddP50 = maxDrawdowns[Math.floor(iterations * 0.50)];
+      const ddP95 = maxDrawdowns[Math.floor(iterations * 0.95)];
+      const riskOfRuin50 = (ruinCount50 / iterations) * 100;
+      const expectancy = pnls.reduce((a, b) => a + b, 0) / n;
+
+      return {
+        elapsedMs: performance.now() - t0,
+        tradeCount: n,
+        actualCurve,
+        breakdown,
+        mc: {
+          iterations,
+          p5Final,
+          p50Final,
+          p95Final,
+          ddP50,
+          ddP95,
+          riskOfRuin50,
+          expectancy,
+          p5Curve,
+          p50Curve,
+          p95Curve
+        }
+      };
+    }
+
+    self.onmessage = function (e) {
+      const { reqId, type, payload } = e.data || {};
+      if (type === 'INDEX_CANDLES') {
+        const t0 = performance.now();
+        const times = payload && payload.times ? payload.times : [];
+        indexedTimes = new Float64Array(times);
+        self.postMessage({
+          reqId,
+          result: { count: indexedTimes.length, elapsedMs: performance.now() - t0 }
+        });
+      } else if (type === 'MONTE_CARLO_AND_BREAKDOWN') {
+        const result = runMonteCarloAndBreakdown(payload || {});
+        self.postMessage({ reqId, result });
+      }
+    };
+  `;
+
+  function getQuantWorker() {
+    if (workerInstance) return workerInstance;
+    try {
+      const blob = new Blob([workerSource], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      workerInstance = new Worker(url);
+      workerInstance.onmessage = (e) => {
+        const { reqId, result } = e.data || {};
+        const resolver = pendingReqs.get(reqId);
+        if (resolver) {
+          pendingReqs.delete(reqId);
+          resolver(result);
+        }
+      };
+    } catch (_) {
+      workerInstance = null;
+    }
+    return workerInstance;
+  }
+
+  function callWorker(type, payload) {
+    const w = getQuantWorker();
+    if (!w) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const reqId = ++reqSeq;
+      pendingReqs.set(reqId, resolve);
+      w.postMessage({ reqId, type, payload });
+    });
+  }
+
+  // === 3. PENCOCOKAN TIMESTAMP TRADE KE BERITA MAKRO (NFP / CPI / FOMC) ===
+  function parseEpochSec(val) {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'number') {
+      return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+    }
+    const str = String(val).trim();
+    if (/^\d+$/.test(str)) {
+      const num = Number(str);
+      return num > 1e11 ? Math.floor(num / 1000) : Math.floor(num);
+    }
+    // Format WIB YYYY-MM-DD HH:mm
+    const isoLike = str.includes('T') ? str : str.replace(' ', 'T') + '+07:00';
+    const ms = Date.parse(isoLike);
+    return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+  }
+
+  function enrichTradesWithNews(trades, events) {
+    const evList = Array.isArray(events) ? events.map((ev) => ({
+      sec: parseEpochSec(ev.time ?? ev.timestamp ?? ev.date ?? ev.datetime),
+      title: String(ev.title ?? ev.event ?? ev.name ?? '')
+    })).filter((ev) => ev.sec && ev.title) : [];
+
+    return (trades || []).map((tr) => {
+      const direct = tr.catalyst || tr.event || tr.news || tr.newsTitle || tr.note || tr.reason || '';
+      if (/nfp|non[-\s]?farm|cpi|fomc|federal funds|fed rate|ppi|gdp|retail|pmi/i.test(String(direct))) {
+        return { ...tr, matchedCatalyst: String(direct) };
+      }
+      const entrySec = parseEpochSec(tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp);
+      if (entrySec && evList.length) {
+        // Cari rilis berita dalam rentang 8 jam sebelum s/d 2 jam sesudah entry H4
+        let bestEv = null;
+        let minDiff = Infinity;
+        for (let i = 0; i < evList.length; i++) {
+          const diff = entrySec - evList[i].sec;
+          if (diff >= -7200 && diff <= 28800 && Math.abs(diff) < minDiff) {
+            minDiff = Math.abs(diff);
+            bestEv = evList[i];
+          }
+        }
+        if (bestEv) {
+          return { ...tr, matchedCatalyst: bestEv.title };
+        }
+      }
+      return { ...tr, matchedCatalyst: String(direct) };
+    });
+  }
+
+  function buildDemoTrades(initBal) {
+    const unit = Math.max(50, initBal * 0.015);
+    const pattern = [
+      { pnl: unit * 2.0, pips: 400, catalyst: 'Non-Farm Employment Change' },
+      { pnl: -unit * 1.0, pips: -200, catalyst: 'CPI y/y' },
+      { pnl: unit * 2.0, pips: 400, catalyst: 'CPI y/y' },
+      { pnl: unit * 2.0, pips: 400, catalyst: 'Federal Funds Rate (FOMC)' },
+      { pnl: -unit * 1.0, pips: -200, catalyst: 'Non-Farm Employment Change' },
+      { pnl: unit * 2.0, pips: 400, catalyst: 'Non-Farm Employment Change' },
+      { pnl: unit * 2.0, pips: 400, catalyst: 'CPI y/y' },
+      { pnl: -unit * 1.0, pips: -200, catalyst: 'PPI m/m' },
+      { pnl: unit * 2.0, pips: 400, catalyst: 'Federal Funds Rate (FOMC)' },
+      { pnl: unit * 2.0, pips: 400, catalyst: 'Non-Farm Employment Change' },
+      { pnl: -unit * 1.0, pips: -200, catalyst: 'Pure Price Action' },
+      { pnl: unit * 2.0, pips: 400, catalyst: 'CPI y/y' }
+    ];
+    return pattern;
+  }
+
+  // === 4. RENDER UI QUANTITATIVE LAB DI DALAM ANALITIK PERFORMA MYFXBOOK ===
+  function ensureQuantLabUI() {
+    const ddEl = document.getElementById('statDD');
+    const card = ddEl ? ddEl.closest('.card') : null;
+    if (!card) return null;
+
+    let box = document.getElementById('quantLabContainer');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'quantLabContainer';
+      box.className = 'quant-lab-box';
+      box.innerHTML = `
+        <div class="quant-tabs-row">
+          <button type="button" class="quant-tab-btn active" data-qtab="mc">🎲 Monte Carlo (1.000x)</button>
+          <button type="button" class="quant-tab-btn" data-qtab="news">📰 Breakdown Berita</button>
+        </div>
+
+        <div class="quant-pane active" id="quantPaneMC">
+          <div class="mc-controls-bar">
+            <label class="mc-stress-toggle">
+              <input type="checkbox" id="mcStressSlippageChk" />
+              <span>Stress Slippage (+15% Loss)</span>
+            </label>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="zl-cache-btn" id="mcDemoToggleBtn" style="display:none;">👁️ Sampel</button>
+              <button type="button" class="zl-cache-btn" id="mcRerunBtn">↻ Acak 1.000x</button>
+            </div>
+          </div>
+          <div id="mcContentBody"></div>
+        </div>
+
+        <div class="quant-pane" id="quantPaneNews">
+          <div id="newsBreakdownBody"></div>
+        </div>
+
+        <div class="zl-engine-strip">
+          <span class="zl-engine-badge" id="zlEngineStatusText">⚡ Zero-Latency: IndexedDB + Worker</span>
+          <button type="button" class="zl-cache-btn" id="zlClearCacheBtn" title="Segarkan Cache IndexedDB">🔄 Reset Cache</button>
+        </div>
+      `;
+      card.appendChild(box);
+
+      box.querySelectorAll('.quant-tab-btn').forEach((btn) => {
+        btn.onclick = () => {
+          box.querySelectorAll('.quant-tab-btn').forEach((b) => b.classList.remove('active'));
+          box.querySelectorAll('.quant-pane').forEach((p) => p.classList.remove('active'));
+          btn.classList.add('active');
+          const target = btn.getAttribute('data-qtab') === 'news' ? 'quantPaneNews' : 'quantPaneMC';
+          document.getElementById(target).classList.add('active');
+        };
+      });
+
+      document.getElementById('mcStressSlippageChk').onchange = (e) => {
+        stressSlippageMode = e.target.checked;
+        refreshQuantLab();
+      };
+
+      document.getElementById('mcRerunBtn').onclick = () => refreshQuantLab();
+
+      document.getElementById('mcDemoToggleBtn').onclick = () => {
+        demoSampleMode = !demoSampleMode;
+        refreshQuantLab();
+      };
+
+      document.getElementById('zlClearCacheBtn').onclick = async () => {
+        await idbClearAll();
+        cacheStatusLabel = 'Cache Direset';
+        updateZLEngineStrip();
+        if (typeof showToast === 'function') showToast('⚡ Cache IndexedDB dibersihkan. Data segar akan dimuat.');
+      };
+    }
+    return box;
+  }
+
+  function updateZLEngineStrip() {
+    const el = document.getElementById('zlEngineStatusText');
+    if (!el) return;
+    const barInfo = indexedCandleCount > 0 ? `${indexedCandleCount.toLocaleString('en-US')} bars` : 'Worker Ready';
+    const msInfo = lastWorkerLatencyMs > 0 ? ` • ${lastWorkerLatencyMs.toFixed(1)}ms` : '';
+    el.textContent = `⚡ ${cacheStatusLabel} • ${barInfo}${msInfo}`;
+  }
+
+  function drawMonteCarloFanChart(canvas, mc, actualCurve, initBal) {
+    if (!canvas || !mc) return;
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = canvas.parentElement ? (canvas.parentElement.clientWidth - 16) : 300;
+    const cssH = 128;
+    canvas.width = Math.max(240, cssW) * dpr;
+    canvas.height = cssH * dpr;
+    canvas.style.width = '100%';
+    canvas.style.height = cssH + 'px';
+
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const w = Math.max(240, cssW);
+    const h = cssH;
+    ctx.clearRect(0, 0, w, h);
+
+    const allVals = [...mc.p5Curve, ...mc.p95Curve, ...actualCurve, initBal];
+    const minV = Math.min(...allVals);
+    const maxV = Math.max(...allVals);
+    const span = Math.max(maxV - minV, 1);
+    const padX = 8;
+    const padY = 12;
+    const steps = mc.p50Curve.length;
+    const stepX = (w - padX * 2) / Math.max(steps - 1, 1);
+
+    const toY = (v) => h - padY - ((v - minV) / span) * (h - padY * 2);
+
+    // Garis baseline modal awal
+    const baseY = toY(initBal);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padX, baseY);
+    ctx.lineTo(w - padX, baseY);
+    ctx.stroke();
+    ctx.restore();
+
+    // Area band antara P5 dan P95
+    ctx.save();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.11)';
+    ctx.beginPath();
+    for (let i = 0; i < steps; i++) {
+      const x = padX + i * stepX;
+      const y = toY(mc.p95Curve[i]);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    for (let i = steps - 1; i >= 0; i--) {
+      const x = padX + i * stepX;
+      const y = toY(mc.p5Curve[i]);
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    function drawLine(arr, color, width, dash = []) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      for (let i = 0; i < arr.length; i++) {
+        const x = padX + i * stepX;
+        const y = toY(arr[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawLine(mc.p95Curve, '#22c55e', 1.4, [3, 3]);
+    drawLine(mc.p5Curve, '#ef4444', 1.4, [3, 3]);
+    drawLine(mc.p50Curve, '#38bdf8', 2.0);
+    drawLine(actualCurve, '#f59e0b', 2.2);
+  }
+
+  async function refreshQuantLab() {
+    ensureQuantLabUI();
+    const mcBody = document.getElementById('mcContentBody');
+    const newsBody = document.getElementById('newsBreakdownBody');
+    const demoBtn = document.getElementById('mcDemoToggleBtn');
+    if (!mcBody || !newsBody) return;
+
+    const st = window.__XAU_SIM_BRIDGE__ ? window.__XAU_SIM_BRIDGE__.getState() : { initialBalance: 10000, closedTrades: [] };
+    const ce = window.__XAU_SIM_BRIDGE__ && window.__XAU_SIM_BRIDGE__.getCandlesAndEvents
+      ? window.__XAU_SIM_BRIDGE__.getCandlesAndEvents()
+      : { candles: [], events: [] };
+
+    if (ce.candles.length && ce.candles.length !== indexedCandleCount) {
+      indexedCandleCount = ce.candles.length;
+      const times = ce.candles.map((c) => Number(c.time) || 0);
+      await callWorker('INDEX_CANDLES', { times });
+    }
+
+    const rawTrades = Array.isArray(st.closedTrades) ? st.closedTrades : [];
+    const hasEnoughRealTrades = rawTrades.length >= 2;
+    if (demoBtn) {
+      demoBtn.style.display = hasEnoughRealTrades ? 'none' : 'inline-block';
+      demoBtn.textContent = demoSampleMode ? '✖ Tutup Sampel' : '👁️ Sampel';
+    }
+
+    const workingTrades = hasEnoughRealTrades
+      ? enrichTradesWithNews(rawTrades, ce.events)
+      : (demoSampleMode ? buildDemoTrades(st.initialBalance) : enrichTradesWithNews(rawTrades, ce.events));
+
+    const res = await callWorker('MONTE_CARLO_AND_BREAKDOWN', {
+      initialBalance: st.initialBalance,
+      trades: workingTrades,
+      iterations: 1000,
+      stressSlippage: stressSlippageMode
+    });
+
+    if (!res) return;
+    lastWorkerLatencyMs = res.elapsedMs || 0;
+    updateZLEngineStrip();
+
+    // Render Tab 1: Monte Carlo 1.000x
+    if (!res.mc) {
+      mcBody.innerHTML = `
+        <div style="font-size:11px;color:#94a3b8;background:rgba(6,10,18,0.7);padding:10px;border-radius:8px;border:1px dashed rgba(148,163,184,0.25);">
+          Minimal <strong>2 transaksi tertutup</strong> pada sesi ini untuk menjalankan simulasi <strong>Monte Carlo 1.000x</strong>. Klik <strong>👁️ Sampel</strong> di kanan atas untuk melihat pratinjau kurva.
+        </div>
+      `;
+    } else {
+      const mc = res.mc;
+      const p50Color = mc.p50Final >= st.initialBalance ? '#34d399' : '#f87171';
+      const p5Color = mc.p5Final >= st.initialBalance ? '#34d399' : '#f87171';
+      const expColor = mc.expectancy >= 0 ? '#34d399' : '#f87171';
+      const sampleBadge = (!hasEnoughRealTrades && demoSampleMode)
+        ? `<div style="font-size:10px;color:#fbbf24;margin-bottom:6px;">⚠️ Pratinjau Sampel 12 Trade (1:2 RR) — sesi Anda masih 0 trade</div>`
+        : '';
+
+      mcBody.innerHTML = `
+        ${sampleBadge}
+        <div class="mc-grid-4">
+          <div class="mc-stat-box">
+            <small>MEDIAN EQUITY (P50)</small>
+            <strong style="color:${p50Color};">$${mc.p50Final.toLocaleString('en-US', { maximumFractionDigits: 0 })}</strong>
+          </div>
+          <div class="mc-stat-box">
+            <small>WORST TAIL (P5)</small>
+            <strong style="color:${p5Color};">$${mc.p5Final.toLocaleString('en-US', { maximumFractionDigits: 0 })}</strong>
+          </div>
+          <div class="mc-stat-box">
+            <small>MAX DD P95 (TAIL)</small>
+            <strong style="color:#f87171;">${mc.ddP95.toFixed(2)}%</strong>
+          </div>
+          <div class="mc-stat-box">
+            <small>RUIN 50% / EXPECTANCY</small>
+            <strong style="color:${expColor};">${mc.riskOfRuin50.toFixed(1)}% | ${mc.expectancy >= 0 ? '+' : ''}$${mc.expectancy.toFixed(1)}</strong>
+          </div>
+        </div>
+        <div class="mc-canvas-wrap">
+          <canvas id="mcFanCanvas"></canvas>
+          <div class="mc-legend">
+            <span><i class="mc-dot" style="background:#f59e0b;"></i>Aktual</span>
+            <span><i class="mc-dot" style="background:#38bdf8;"></i>P50 Median</span>
+            <span><i class="mc-dot" style="background:#22c55e;"></i>P95 Best</span>
+            <span><i class="mc-dot" style="background:#ef4444;"></i>P5 Worst</span>
+          </div>
+        </div>
+      `;
+      drawMonteCarloFanChart(document.getElementById('mcFanCanvas'), mc, res.actualCurve, st.initialBalance);
+    }
+
+    // Render Tab 2: Breakdown per Berita
+    if (!res.breakdown || res.breakdown.length === 0) {
+      newsBody.innerHTML = `
+        <div style="font-size:11px;color:#94a3b8;background:rgba(6,10,18,0.7);padding:10px;border-radius:8px;border:1px dashed rgba(148,163,184,0.25);">
+          Belum ada transaksi selesai pada sesi ini untuk dikelompokkan berdasarkan rilis <strong>NFP / CPI / FOMC</strong>.
+        </div>
+      `;
+    } else {
+      const sortedByPnl = [...res.breakdown].sort((a, b) => b.netPnl - a.netPnl);
+      const best = sortedByPnl[0];
+      const worst = sortedByPnl[sortedByPnl.length - 1];
+
+      newsBody.innerHTML = `
+        <div class="news-bd-highlights">
+          <div class="mc-stat-box">
+            <small>🏆 KATALIS TERBAIK</small>
+            <strong style="color:#34d399;font-size:11px;">${best.category.split(' ')[0]} (${best.winRate.toFixed(0)}% WR)</strong>
+          </div>
+          <div class="mc-stat-box">
+            <small>⚠️ KATALIS TERLEMAH</small>
+            <strong style="color:#f87171;font-size:11px;">${worst.category.split(' ')[0]} (${worst.winRate.toFixed(0)}% WR)</strong>
+          </div>
+        </div>
+        <div class="news-bd-list">
+          ${sortedByPnl.map((b) => {
+            const pnlColor = b.netPnl >= 0 ? '#34d399' : '#f87171';
+            const barColor = b.winRate >= 55 ? '#22c55e' : (b.winRate >= 40 ? '#f59e0b' : '#ef4444');
+            return `
+              <div class="news-bd-item">
+                <div class="news-bd-top">
+                  <span>${b.category} <span style="color:#94a3b8;font-weight:500;">(${b.count}x)</span></span>
+                  <span style="color:${pnlColor};font-family:'JetBrains Mono',monospace;">${b.netPnl >= 0 ? '+' : ''}$${b.netPnl.toFixed(2)}</span>
+                </div>
+                <div class="news-bd-bar-bg">
+                  <div class="news-bd-bar-fill" style="width:${Math.min(100, Math.max(4, b.winRate))}%;background:${barColor};"></div>
+                </div>
+                <div class="news-bd-meta">
+                  <span>WR: ${b.winRate.toFixed(1)}% (${b.wins}W/${b.losses}L)</span>
+                  <span>PF: ${b.profitFactor.toFixed(2)}</span>
+                  <span>${b.netPips >= 0 ? '+' : ''}${b.netPips.toFixed(0)} pips</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+  }
+
+  // Sambungkan otomatis ke setiap pergantian sesi / penutupan trade
+  if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
+    const prevSync = window.__SYNC_ISOLATED_ANALYTICS__;
+    window.__SYNC_ISOLATED_ANALYTICS__ = function () {
+      const out = prevSync.apply(this, arguments);
+      refreshQuantLab();
+      return out;
+    };
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(refreshQuantLab, 450));
+  } else {
+    setTimeout(refreshQuantLab, 450);
   }
 })();
 </script>
