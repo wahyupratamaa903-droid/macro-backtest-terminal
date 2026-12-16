@@ -4673,7 +4673,6 @@ window.__XAU_SIM_BRIDGE__ = {
 
     const trades = Array.isArray(explicitTrades) ? explicitTrades : getActiveSessionTrades();
 
-    // Update badge 'Tersimpan (X Trade)' di header jurnal agar selalu sinkron dengan isi tabel
     const card = tbody.closest('.card') || tbody.parentElement;
     if (card) {
       const badges = card.querySelectorAll('span, div, button');
@@ -4684,7 +4683,6 @@ window.__XAU_SIM_BRIDGE__ = {
       }
     }
 
-    // Jika sesi aktif punya 0 transaksi, pastikan tbody 100% bersih dari sisa sesi lain (seperti 2026)
     if (trades.length === 0) {
       const alreadyEmpty = tbody.rows.length === 1 && (tbody.textContent || '').includes('Belum ada transaksi selesai');
       if (!alreadyEmpty) {
@@ -4698,14 +4696,12 @@ window.__XAU_SIM_BRIDGE__ = {
       return;
     }
 
-    // Cek apakah baris di DOM sudah cocok dengan transaksi sesi aktif (jumlah & waktu entry pertama/terakhir)
     const newestTrade = trades[trades.length - 1];
     const expectedFirstTime = formatTradeTimeWib(newestTrade);
     const firstRowText = tbody.rows.length > 0 ? (tbody.rows[0].textContent || '') : '';
     const isExactMatch = tbody.rows.length === trades.length && firstRowText.includes(expectedFirstTime);
     if (isExactMatch) return;
 
-    // Render ulang tbody murni dari transaksi milik sesi aktif (terbaru di atas)
     const colCount = (tbody.parentElement && tbody.parentElement.tHead && tbody.parentElement.tHead.rows[0])
       ? tbody.parentElement.tHead.rows[0].cells.length
       : 9;
@@ -4748,7 +4744,7 @@ window.__XAU_SIM_BRIDGE__ = {
 
   window.__ENFORCE_JOURNAL_DOM__ = enforceJournalDOM;
 
-  // === B. INDEXEDDB CACHE UNTUK ARSIP 3 BERITA MAKRO ===
+  // === B. INDEXEDDB CACHE & FULL MACRO ARCHIVE MERGER ===
   function openZLDatabase() {
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve) => {
@@ -4804,30 +4800,33 @@ window.__XAU_SIM_BRIDGE__ = {
     const ce = window.__XAU_SIM_BRIDGE__ && window.__XAU_SIM_BRIDGE__.getCandlesAndEvents
       ? window.__XAU_SIM_BRIDGE__.getCandlesAndEvents()
       : { candles: [], events: [] };
-    if (Array.isArray(ce.events) && ce.events.length > 0) return ce.events;
-    if (Array.isArray(cachedRemoteEvents) && cachedRemoteEvents.length > 0) return cachedRemoteEvents;
+    const localEvs = Array.isArray(ce.events) ? ce.events : [];
 
-    const cached = await idbGet('verified_macro_events_all');
-    if (cached && Array.isArray(cached.payload) && cached.payload.length > 0) {
-      cachedRemoteEvents = cached.payload;
-      return cachedRemoteEvents;
-    }
-    try {
-      const res = await fetch('/api/replay-news?start=2007-01-01&end=2026-12-31');
-      if (res && res.ok) {
-        const data = await res.json();
-        const arr = Array.isArray(data) ? data : (data.events || data.news || data.data || []);
-        if (arr.length > 0) {
-          cachedRemoteEvents = arr;
-          await idbSet('verified_macro_events_all', arr);
-          return arr;
-        }
+    if (!Array.isArray(cachedRemoteEvents) || cachedRemoteEvents.length === 0) {
+      const cached = await idbGet('verified_macro_events_full_v2');
+      if (cached && Array.isArray(cached.payload) && cached.payload.length > 0) {
+        cachedRemoteEvents = cached.payload;
+      } else {
+        try {
+          const res = await fetch('/api/replay-news?start=2007-01-01&end=2026-12-31');
+          if (res && res.ok) {
+            const data = await res.json();
+            const arr = Array.isArray(data) ? data : (data.events || data.news || data.data || []);
+            if (arr.length > 0) {
+              cachedRemoteEvents = arr;
+              await idbSet('verified_macro_events_full_v2', arr);
+            }
+          }
+        } catch (_) {}
       }
-    } catch (_) {}
-    return [];
+    }
+
+    const remoteEvs = Array.isArray(cachedRemoteEvents) ? cachedRemoteEvents : [];
+    // Gabungkan localEvs + remoteEvs agar selalu mencakup penuh 2007-2026
+    return remoteEvs.length >= localEvs.length ? [...remoteEvs, ...localEvs] : [...localEvs, ...remoteEvs];
   }
 
-  // === C. WEB WORKER KHUSUS PERBANDINGAN 3 BERITA UTAMA (NFP vs CPI vs SUKU BUNGA) ===
+  // === C. WEB WORKER PERBANDINGAN 3 BERITA UTAMA (NFP vs CPI vs SUKU BUNGA) ===
   function threeNewsWorkerMain() {
     function parseEpochSec(val) {
       if (val === null || val === undefined || val === '') return null;
@@ -4837,13 +4836,71 @@ window.__XAU_SIM_BRIDGE__ = {
         const n = Number(s);
         return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
       }
-      const wibMatch = s.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/);
+      // Format "YYYY-MM-DD HH:mm WIB" atau "YYYY-MM-DD HH:mm"
+      const wibMatch = s.match(/^(\d{4}-\d{2}-\d{2})[\sT]+(\d{1,2}:\d{2})/);
       if (wibMatch) {
-        const ms = Date.parse(wibMatch[1] + 'T' + wibMatch[2] + ':00+07:00');
+        const hhmm = wibMatch[2].padStart(5, '0');
+        const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+        if (hasTz) {
+          const ms = Date.parse(s);
+          return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+        }
+        const ms = Date.parse(wibMatch[1] + 'T' + hhmm + ':00+07:00');
+        return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+      }
+      // Format tanggal saja "YYYY-MM-DD" -> anggap 20:30 WIB (jam rilis US macro)
+      const dateOnly = s.match(/^(\d{4}-\d{2}-\d{2})$/);
+      if (dateOnly) {
+        const ms = Date.parse(dateOnly[1] + 'T20:30:00+07:00');
         return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
       }
       const ms = Date.parse(s);
       return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+    }
+
+    function parseEventEpochSec(ev) {
+      if (!ev || typeof ev !== 'object') return null;
+      // 1. Cek field numerik epoch langsung
+      const numKeys = ['timestamp', 'unix', 'ts', 'epoch', 'timeSec', 'timeMs'];
+      for (let i = 0; i < numKeys.length; i++) {
+        const v = ev[numKeys[i]];
+        if (typeof v === 'number' && v > 100000000) {
+          return v > 1e11 ? Math.floor(v / 1000) : Math.floor(v);
+        }
+      }
+      // 2. Cek jika ev.time adalah angka epoch
+      if (typeof ev.time === 'number' && ev.time > 100000000) {
+        return ev.time > 1e11 ? Math.floor(ev.time / 1000) : Math.floor(ev.time);
+      }
+      // 3. Cek jika ev.date + ev.time terpisah (mis. date: "2026-01-09", time: "20:30 WIB" atau "8:30am")
+      const dateStr = String(ev.date ?? ev.dateStr ?? ev.day ?? '').trim();
+      const timeStr = String(ev.timeWib ?? ev.time ?? ev.hour ?? '').trim();
+      const ymdMatch = dateStr.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (ymdMatch) {
+        const ymd = ymdMatch[1];
+        const hmMatch = timeStr.match(/(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+        if (hmMatch) {
+          let hh = parseInt(hmMatch[1], 10);
+          const mm = hmMatch[2];
+          const ampm = (hmMatch[3] || '').toLowerCase();
+          if (ampm === 'pm' && hh < 12) hh += 12;
+          if (ampm === 'am' && hh === 12) hh = 0;
+          const hhStr = String(hh).padStart(2, '0');
+          // Jika format am/pm (US Eastern Time), +07:00 berbeda +12 jam; jika 24-jam WIB langsung +07:00
+          const tzOffset = ampm ? '-05:00' : '+07:00';
+          const ms = Date.parse(`${ymd}T${hhStr}:${mm}:00${tzOffset}`);
+          if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
+        }
+        const fallbackDateSec = parseEpochSec(dateStr);
+        if (fallbackDateSec) return fallbackDateSec;
+      }
+      // 4. Fallback ke semua kandidat string datetime lengkap
+      const strCandidates = [ev.datetime, ev.iso, ev.releaseTime, ev.timeWib, ev.time, ev.date];
+      for (let i = 0; i < strCandidates.length; i++) {
+        const parsed = parseEpochSec(strCandidates[i]);
+        if (parsed) return parsed;
+      }
+      return null;
     }
 
     function detectCoreNewsType(title) {
@@ -4851,7 +4908,7 @@ window.__XAU_SIM_BRIDGE__ = {
       if (!s) return null;
       if (/non[-\s]?farm|nfp|payroll/.test(s)) return 'NFP';
       if (/\bcpi\b|consumer price|inflation/.test(s)) return 'CPI';
-      if (/fomc|federal funds|fed rate|interest rate|rate decision/.test(s)) return 'FOMC';
+      if (/fomc|federal funds|fed funds|fed rate|interest rate|rate decision|rate statement|monetary policy/.test(s)) return 'FOMC';
       return null;
     }
 
@@ -4867,13 +4924,18 @@ window.__XAU_SIM_BRIDGE__ = {
       const trades = Array.isArray(payload.trades) ? payload.trades : [];
       const rawEvents = Array.isArray(payload.events) ? payload.events : [];
 
+      const seenEvKeys = new Set();
       const coreEvents = [];
       for (let i = 0; i < rawEvents.length; i++) {
         const ev = rawEvents[i];
-        const title = ev.title ?? ev.event ?? ev.name ?? '';
+        const title = ev.title ?? ev.event ?? ev.name ?? ev.indicator ?? '';
         const coreType = detectCoreNewsType(title);
-        const sec = parseEpochSec(ev.time ?? ev.timestamp ?? ev.date ?? ev.datetime);
+        const sec = parseEventEpochSec(ev);
         if (coreType && sec) {
+          const dedupKey = `${coreType}|${Math.floor(sec / 3600)}`;
+          if (seenEvKeys.has(dedupKey)) continue;
+          seenEvKeys.add(dedupKey);
+
           const act = parseNum(ev.actual);
           const fc = parseNum(ev.forecast);
           let usdBias = null;
@@ -4904,13 +4966,17 @@ window.__XAU_SIM_BRIDGE__ = {
         const entrySec = parseEpochSec(tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp);
 
         let matchedEv = null;
-        const directTag = detectCoreNewsType(tr.catalyst || tr.event || tr.news || tr.note || '');
+        const directTag = detectCoreNewsType(
+          `${tr.catalyst || ''} ${tr.event || ''} ${tr.news || ''} ${tr.reason || ''} ${tr.note || ''}`
+        );
+
+        // Cocokkan transaksi dengan rilis NFP / CPI / FOMC terdekat (rentang -6 jam sebelum rilis s/d +96 jam sesudah rilis)
         if (entrySec && coreEvents.length) {
           let bestScore = Infinity;
           for (let j = 0; j < coreEvents.length; j++) {
             const diffHrs = (entrySec - coreEvents[j].sec) / 3600;
-            if (diffHrs >= -4 && diffHrs <= 72) {
-              const penalty = diffHrs < 0 ? Math.abs(diffHrs) * 3 : diffHrs;
+            if (diffHrs >= -6 && diffHrs <= 96) {
+              const penalty = diffHrs < 0 ? Math.abs(diffHrs) * 4 : diffHrs;
               if (penalty < bestScore) {
                 bestScore = penalty;
                 matchedEv = coreEvents[j];
@@ -4919,7 +4985,7 @@ window.__XAU_SIM_BRIDGE__ = {
           }
         }
 
-        const coreType = matchedEv ? matchedEv.coreType : directTag;
+        const coreType = directTag || (matchedEv ? matchedEv.coreType : null);
         if (coreType && stats[coreType]) {
           const ns = stats[coreType];
           ns.total++;
@@ -4970,6 +5036,7 @@ window.__XAU_SIM_BRIDGE__ = {
 
       return {
         elapsedMs: performance.now() - t0,
+        indexedCoreEventsCount: coreEvents.length,
         totalTrades: trades.length,
         nonCoreCount,
         list,
@@ -5054,7 +5121,7 @@ window.__XAU_SIM_BRIDGE__ = {
     if (!res) return;
 
     if (metaEl) {
-      metaEl.textContent = `⚡ ${events.length} Arsip Berita • ${res.elapsedMs.toFixed(1)}ms`;
+      metaEl.textContent = `⚡ ${res.indexedCoreEventsCount} Jadwal 3-News Terindeks • ${res.elapsedMs.toFixed(1)}ms`;
     }
 
     if (!trades.length) {
@@ -5129,7 +5196,6 @@ window.__XAU_SIM_BRIDGE__ = {
     contentEl.innerHTML = verdictHtml + cardsHtml + footnoteHtml;
   }
 
-  // Hubungkan ke siklus pembaruan sesi & analitik
   if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
     const prevSync = window.__SYNC_ISOLATED_ANALYTICS__;
     window.__SYNC_ISOLATED_ANALYTICS__ = function () {
@@ -5144,7 +5210,7 @@ window.__XAU_SIM_BRIDGE__ = {
     enforceJournalDOM();
     refreshThreeNewsPanel();
     setTimeout(() => enforceJournalDOM(), 800);
-    setTimeout(() => enforceJournalDOM(), 1800);
+    setTimeout(() => refreshThreeNewsPanel(), 1500);
   }
 
   if (document.readyState === 'loading') {
