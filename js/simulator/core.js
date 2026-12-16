@@ -1,689 +1,1705 @@
-(function () {
-  const IDB_NAME = 'xau_macro_terminal_zl_v1';
-  const IDB_STORE = 'kv_cache';
+const INITIAL_BALANCE = 10000;
+    const PIP_SIZE = 0.1;
+    const PIP_VALUE_PER_LOT = 10;
+    const STORAGE_KEY = 'mbt_replay_persistent_journal_v1';
 
-  let dbPromise = null;
-  let workerInstance = null;
-  let reqSeq = 1;
-  const pendingReqs = new Map();
-  let capturedNetworkEvents = [];
-  const fetchedYearsSet = new Set();
-  let isPatchingJournalDom = false;
-  let journalObserverAttached = false;
+    let rawArchiveCandles = [];
+    let rawArchiveEvents = [];
+    let allCandles = [];
+    let allEvents = [];
+    let activeNewsCatFilter = 'ALL';
+    let currentIndex = 0;
+    let rangeStartCursor = 0;
+    let playTimer = null;
 
-  // === A. SADAP RESPONS /api/replay-news SECARA OTOMATIS ===
-  const origFetchForNews = window.fetch.bind(window);
-  window.fetch = async function (input, init) {
-    const res = await origFetchForNews(input, init);
-    try {
-      const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-      if (url.includes('/api/replay-news') && res && res.ok) {
-        const clone = res.clone();
-        clone.json().then((data) => {
-          const arr = Array.isArray(data) ? data : (data.events || data.news || data.data || []);
-          if (Array.isArray(arr) && arr.length > 0) {
-            capturedNetworkEvents = capturedNetworkEvents.concat(arr);
-            setTimeout(() => refreshThreeNewsPanel(), 150);
-          }
-        }).catch(() => {});
-      }
-    } catch (_) {}
-    return res;
-  };
+    let isLiveMode = false;
+    let liveLoopTimer = null;
+    let liveSeq = 0;
+    let latestQuote = { bid: null, ask: null, mid: null, source: 'Swissquote Spot XAU/USD' };
 
-  // === B. DOM GUARD & RENDERER TERISOLASI UNTUK TABEL JURNAL ===
-  function findJournalTbody() {
-    const tables = document.querySelectorAll('table');
-    for (const tbl of tables) {
-      const headText = (tbl.tHead ? tbl.tHead.textContent : tbl.textContent) || '';
-      if (headText.includes('Waktu Entry') && headText.includes('Arah')) {
-        return tbl.tBodies && tbl.tBodies[0] ? tbl.tBodies[0] : tbl.querySelector('tbody');
-      }
-    }
-    return null;
-  }
+    let stateHistoryStack = [];
+    let cloudSyncTimer = null;
 
-  function formatTradeTimeWib(tr) {
-    const raw = tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp ?? '-';
-    if (typeof raw === 'string' && raw.includes('WIB')) return raw;
-    let sec = null;
-    if (typeof raw === 'number') sec = raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
-    else if (/^\d+$/.test(String(raw).trim())) {
-      const n = Number(raw);
-      sec = n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
-    }
-    if (sec) {
-      const d = new Date((sec + 7 * 3600) * 1000);
-      const yyyy = d.getUTCFullYear();
-      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-      const dd = String(d.getUTCDate()).padStart(2, '0');
-      const hh = String(d.getUTCHours()).padStart(2, '0');
-      const mi = String(d.getUTCMinutes()).padStart(2, '0');
-      return `${yyyy}-${mm}-${dd} ${hh}:${mi} WIB`;
-    }
-    return String(raw);
-  }
+    let balance = INITIAL_BALANCE;
+    let peakEquity = INITIAL_BALANCE;
+    let maxDrawdownPct = 0;
+    let equityHistory = [INITIAL_BALANCE];
+    let openPositions = [];
+    let closedTrades = [];
+    let nextOrderId = 1;
 
-  function getActiveSessionTrades() {
-    try {
-      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
-      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
-      if (rawList) {
-        const list = JSON.parse(rawList);
-        const found = list.find((s) => s.id === activeId);
-        if (found && Array.isArray(found.closedTrades)) {
-          return found.closedTrades;
-        }
-      }
-    } catch (_) {}
-    if (window.__XAU_SIM_BRIDGE__ && window.__XAU_SIM_BRIDGE__.getState) {
-      const st = window.__XAU_SIM_BRIDGE__.getState();
-      return Array.isArray(st.closedTrades) ? st.closedTrades : [];
-    }
-    return [];
-  }
+    const TODAY_ISO = '2026-12-15';
+    let appliedStartIso = '2024-01-01';
+    let appliedEndIso = TODAY_ISO;
 
-  function enforceJournalDOM(explicitTrades) {
-    const tbody = findJournalTbody();
-    if (!tbody) return;
+    let tempStartIso = appliedStartIso;
+    let tempEndIso = appliedEndIso;
+    let pickStep = 0;
+    let leftViewYear = 2024;
+    let leftViewMonth = 0;
+    let rightViewYear = 2026;
+    let rightViewMonth = 11;
 
-    if (!journalObserverAttached && window.MutationObserver) {
-      journalObserverAttached = true;
-      const obs = new MutationObserver(() => {
-        if (isPatchingJournalDom) return;
-        enforceJournalDOM();
-      });
-      obs.observe(tbody, { childList: true });
-    }
-
-    const trades = Array.isArray(explicitTrades) ? explicitTrades : getActiveSessionTrades();
-
-    const card = tbody.closest('.card') || tbody.parentElement;
-    if (card) {
-      const badges = card.querySelectorAll('span, div, button');
-      for (const el of badges) {
-        if (el.children.length === 0 && /Tersimpan\s*\(\d+\s*Trade\)/i.test(el.textContent || '')) {
-          el.textContent = `💾 Tersimpan (${trades.length} Trade)`;
-        }
-      }
-    }
-
-    if (trades.length === 0) {
-      const alreadyEmpty = tbody.rows.length === 1 && (tbody.textContent || '').includes('Belum ada transaksi selesai');
-      if (!alreadyEmpty) {
-        isPatchingJournalDom = true;
-        try {
-          tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:16px;color:#64748b;font-size:12px;">Belum ada transaksi selesai pada sesi ini.</td></tr>';
-        } finally {
-          isPatchingJournalDom = false;
-        }
-      }
-      return;
-    }
-
-    const newestTrade = trades[trades.length - 1];
-    const expectedFirstTime = formatTradeTimeWib(newestTrade);
-    const firstRowText = tbody.rows.length > 0 ? (tbody.rows[0].textContent || '') : '';
-    const isExactMatch = tbody.rows.length === trades.length && firstRowText.includes(expectedFirstTime);
-    if (isExactMatch) return;
-
-    const colCount = (tbody.parentElement && tbody.parentElement.tHead && tbody.parentElement.tHead.rows[0])
-      ? tbody.parentElement.tHead.rows[0].cells.length
-      : 9;
-
-    const rowsHtml = [...trades].reverse().map((tr, revIdx) => {
-      const num = tr.id ?? (trades.length - revIdx);
-      const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? 'BUY').toUpperCase();
-      const isBuy = !dirRaw.includes('SELL');
-      const dirColor = isBuy ? '#22c55e' : '#ef4444';
-      const lot = Number(tr.lot ?? tr.lots ?? tr.volume ?? 0.1).toFixed(2).replace(/\.00$/, '.0');
-      const timeStr = formatTradeTimeWib(tr);
-      const entryPx = Number(tr.entryPrice ?? tr.entry ?? tr.openPrice ?? 0).toFixed(2);
-      const exitPx = Number(tr.exitPrice ?? tr.exit ?? tr.closePrice ?? 0).toFixed(2);
-      const pips = Number(tr.pips ?? 0);
-      const pnl = Number(tr.pnl ?? tr.profit ?? 0);
-      const pnlColor = pnl >= 0 ? '#22c55e' : '#ef4444';
-      const note = tr.catalyst ?? tr.event ?? tr.reason ?? tr.note ?? '-';
-
-      const cells = [
-        `<td style="color:#94a3b8;font-family:'JetBrains Mono',monospace;">#${num}</td>`,
-        `<td style="color:${dirColor};font-weight:800;">${isBuy ? 'BUY' : 'SELL'}</td>`,
-        `<td style="font-family:'JetBrains Mono',monospace;">${lot}</td>`,
-        `<td style="font-family:'JetBrains Mono',monospace;white-space:nowrap;">${timeStr}</td>`,
-        `<td style="font-family:'JetBrains Mono',monospace;">${entryPx}</td>`,
-        `<td style="font-family:'JetBrains Mono',monospace;">${exitPx}</td>`,
-        `<td style="color:${pnlColor};font-family:'JetBrains Mono',monospace;">${pips >= 0 ? '+' : ''}${pips.toFixed(0)}</td>`,
-        `<td style="color:${pnlColor};font-weight:800;font-family:'JetBrains Mono',monospace;">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>`,
-        `<td style="color:#cbd5e1;font-size:11px;">${note}</td>`
-      ];
-      return `<tr>${cells.slice(0, colCount).join('')}</tr>`;
-    }).join('');
-
-    isPatchingJournalDom = true;
-    try {
-      tbody.innerHTML = rowsHtml;
-    } finally {
-      isPatchingJournalDom = false;
-    }
-  }
-
-  window.__ENFORCE_JOURNAL_DOM__ = enforceJournalDOM;
-
-  // === C. INDEXEDDB & MULTI-YEAR EVENT LOADER ===
-  function openZLDatabase() {
-    if (dbPromise) return dbPromise;
-    dbPromise = new Promise((resolve) => {
-      if (!window.indexedDB) return resolve(null);
-      try {
-        const req = indexedDB.open(IDB_NAME, 1);
-        req.onupgradeneeded = (e) => {
-          const db = e.target.result;
-          if (!db.objectStoreNames.contains(IDB_STORE)) {
-            db.createObjectStore(IDB_STORE, { keyPath: 'key' });
-          }
-        };
-        req.onsuccess = (e) => resolve(e.target.result);
-        req.onerror = () => resolve(null);
-      } catch (_) {
-        resolve(null);
-      }
-    });
-    return dbPromise;
-  }
-
-  async function idbGet(key) {
-    const db = await openZLDatabase();
-    if (!db) return null;
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(IDB_STORE, 'readonly');
-        const req = tx.objectStore(IDB_STORE).get(key);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => resolve(null);
-      } catch (_) {
-        resolve(null);
-      }
-    });
-  }
-
-  async function idbSet(key, payload) {
-    const db = await openZLDatabase();
-    if (!db) return false;
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put({ key, updatedAt: Date.now(), payload });
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-      } catch (_) {
-        resolve(false);
-      }
-    });
-  }
-
-  async function ensureYearEventsLoaded(yearStr) {
-    if (!yearStr || fetchedYearsSet.has(yearStr)) return;
-    fetchedYearsSet.add(yearStr);
-    const cacheKey = `macro_events_year_${yearStr}`;
-    const cached = await idbGet(cacheKey);
-    if (cached && Array.isArray(cached.payload) && cached.payload.length > 0) {
-      capturedNetworkEvents = capturedNetworkEvents.concat(cached.payload);
-      return;
-    }
-    try {
-      const res = await origFetchForNews(`/api/replay-news?start=${yearStr}-01-01&end=${yearStr}-12-31`);
-      if (res && res.ok) {
-        const data = await res.json();
-        const arr = Array.isArray(data) ? data : (data.events || data.news || data.data || []);
-        if (arr.length > 0) {
-          capturedNetworkEvents = capturedNetworkEvents.concat(arr);
-          await idbSet(cacheKey, arr);
-        }
-      }
-    } catch (_) {}
-  }
-
-  async function resolveVerifiedMacroEvents(trades) {
-    // Pastikan berita tahun 2025 + tahun-tahun pada jurnal transaksi aktif ikut dimuat
-    const yearsToLoad = new Set(['2025', '2026']);
-    for (const tr of trades) {
-      const s = formatTradeTimeWib(tr);
-      const m = s.match(/\b(20\d{2})\b/);
-      if (m) yearsToLoad.add(m[1]);
-    }
-    await Promise.all(Array.from(yearsToLoad).map((yr) => ensureYearEventsLoaded(yr)));
-
-    const baseCached = await idbGet('verified_macro_events_full_v2');
-    const baseEvs = (baseCached && Array.isArray(baseCached.payload)) ? baseCached.payload : [];
-    return [...baseEvs, ...capturedNetworkEvents];
-  }
-
-  // === D. WEB WORKER PERBANDINGAN 3 BERITA UTAMA (NFP vs CPI vs SUKU BUNGA) ===
-  function threeNewsWorkerMain() {
-    // Jadwal terverifikasi 3 Berita Utama USD tahun 2026 (WIB) sebagai pengaman jika arsip statis berhenti di 2025
-    const VERIFIED_2026_CORE_SCHEDULE = [
-      // NFP 2026
-      { title: 'Non-Farm Employment Change', time: '2026-01-09 20:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-02-06 20:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-03-06 20:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-04-03 19:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-05-08 19:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-06-05 19:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-07-02 19:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-08-07 19:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-09-04 19:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-10-02 19:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-11-06 20:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-12-04 20:30 WIB' },
-      // CPI 2026
-      { title: 'CPI y/y', time: '2026-01-13 20:30 WIB' },
-      { title: 'CPI y/y', time: '2026-02-11 20:30 WIB' },
-      { title: 'CPI y/y', time: '2026-03-11 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-04-10 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-05-12 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-06-11 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-07-15 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-08-12 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-09-11 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-10-15 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-11-12 20:30 WIB' },
-      { title: 'CPI y/y', time: '2026-12-10 20:30 WIB' },
-      // FOMC / Federal Funds Rate 2026
-      { title: 'Federal Funds Rate', time: '2026-01-29 02:00 WIB' },
-      { title: 'Federal Funds Rate', time: '2026-03-19 01:00 WIB' },
-      { title: 'Federal Funds Rate', time: '2026-04-30 01:00 WIB' },
-      { title: 'Federal Funds Rate', time: '2026-06-18 01:00 WIB' },
-      { title: 'Federal Funds Rate', time: '2026-07-30 01:00 WIB' },
-      { title: 'Federal Funds Rate', time: '2026-09-17 01:00 WIB' },
-      { title: 'Federal Funds Rate', time: '2026-10-29 01:00 WIB' },
-      { title: 'Federal Funds Rate', time: '2026-12-10 02:00 WIB' }
+    const MONTH_NAMES_ID = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
     ];
 
-    function parseEpochSec(val) {
-      if (val === null || val === undefined || val === '') return null;
+    const chartEl = document.getElementById('replayChart');
+    const wibCrosshairFmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit', month: 'short', year: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+    const wibTickFmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit', month: 'short',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+
+    const chart = LightweightCharts.createChart(chartEl, {
+      layout: { background: { color: '#060a12' }, textColor: '#94a3b8' },
+      grid: { vertLines: { color: 'rgba(148,163,184,0.08)' }, horzLines: { color: 'rgba(148,163,184,0.08)' } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      localization: {
+        timeFormatter: (unixSec) => wibCrosshairFmt.format(new Date(unixSec * 1000)).replace(',', '') + ' WIB'
+      },
+      rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
+      timeScale: {
+        borderColor: 'rgba(148,163,184,0.2)',
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: (unixSec) => wibTickFmt.format(new Date(unixSec * 1000)).replace(',', '')
+      }
+    });
+
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: '#10b981',
+      downColor: '#ef4444',
+      borderVisible: false,
+      wickUpColor: '#10b981',
+      wickDownColor: '#ef4444'
+    });
+
+    window.addEventListener('resize', () => {
+      chart.resize(chartEl.clientWidth, chartEl.clientHeight);
+      drawEquityCurve();
+    });
+
+    function showToast(msg, isError = false) {
+      const t = document.createElement('div');
+      t.className = 'toast';
+      if (isError) { t.style.background = '#ef4444'; t.style.color = '#fff'; }
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 2600);
+    }
+
+    function isoToDisplay(iso) {
+      const [y, m, d] = iso.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function updateRangeTriggerLabel() {
+      document.getElementById('activeRangeLabel').textContent =
+        `📅 ${isoToDisplay(appliedStartIso)} – ${isoToDisplay(appliedEndIso)}`;
+    }
+
+    // --- Dual-Calendar Date Range Picker Logic ---
+    function initCalendarSelects() {
+      const pairs = [
+        ['leftMonthSel', 'leftYearSel'],
+        ['rightMonthSel', 'rightYearSel']
+      ];
+      for (const [mId, yId] of pairs) {
+        const mSel = document.getElementById(mId);
+        const ySel = document.getElementById(yId);
+        mSel.innerHTML = MONTH_NAMES_ID.map((name, idx) => `<option value="${idx}">${name}</option>`).join('');
+        let yrs = '';
+        for (let y = 2020; y <= 2026; y++) {
+          yrs += `<option value="${y}">${y}</option>`;
+        }
+        ySel.innerHTML = yrs;
+      }
+
+      document.getElementById('leftMonthSel').onchange = (e) => { leftViewMonth = Number(e.target.value); renderCalendars(); };
+      document.getElementById('leftYearSel').onchange = (e) => { leftViewYear = Number(e.target.value); renderCalendars(); };
+      document.getElementById('rightMonthSel').onchange = (e) => { rightViewMonth = Number(e.target.value); renderCalendars(); };
+      document.getElementById('rightYearSel').onchange = (e) => { rightViewYear = Number(e.target.value); renderCalendars(); };
+
+      document.getElementById('leftPrevBtn').onclick = () => shiftMonth('left', -1);
+      document.getElementById('leftNextBtn').onclick = () => shiftMonth('left', 1);
+      document.getElementById('rightPrevBtn').onclick = () => shiftMonth('right', -1);
+      document.getElementById('rightNextBtn').onclick = () => shiftMonth('right', 1);
+
+      document.querySelectorAll('[data-preset-yr]').forEach((btn) => {
+        btn.onclick = () => {
+          const val = btn.dataset.presetYr;
+          if (val === 'ALL') {
+            tempStartIso = '2020-01-01';
+            tempEndIso = TODAY_ISO;
+            leftViewYear = 2020; leftViewMonth = 0;
+            rightViewYear = 2026; rightViewMonth = 11;
+          } else {
+            const y = Number(val);
+            tempStartIso = `${y}-01-01`;
+            tempEndIso = y === 2026 ? TODAY_ISO : `${y}-12-31`;
+            leftViewYear = y; leftViewMonth = 0;
+            rightViewYear = y; rightViewMonth = 11;
+          }
+          pickStep = 0;
+          renderCalendars();
+        };
+      });
+    }
+
+    function shiftMonth(side, delta) {
+      if (side === 'left') {
+        let m = leftViewMonth + delta;
+        let y = leftViewYear;
+        if (m < 0) { m = 11; y--; }
+        if (m > 11) { m = 0; y++; }
+        if (y >= 2020 && y <= 2026) { leftViewMonth = m; leftViewYear = y; }
+      } else {
+        let m = rightViewMonth + delta;
+        let y = rightViewYear;
+        if (m < 0) { m = 11; y--; }
+        if (m > 11) { m = 0; y++; }
+        if (y >= 2020 && y <= 2026) { rightViewMonth = m; rightViewYear = y; }
+      }
+      renderCalendars();
+    }
+
+    function buildSingleMonthGrid(gridId, year, month) {
+      const grid = document.getElementById(gridId);
+      const firstDow = new Date(Date.UTC(year, month, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const prevMonthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+      let html = '';
+      for (let i = firstDow - 1; i >= 0; i--) {
+        html += `<div class="cal-day muted">${prevMonthDays - i}</div>`;
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const isDisabled = iso > TODAY_ISO;
+        let cls = 'cal-day';
+        if (isDisabled) {
+          cls += ' disabled';
+        } else {
+          if (iso === tempStartIso) cls += ' range-start';
+          if (iso === tempEndIso) cls += ' range-end';
+          if (iso > tempStartIso && iso < tempEndIso) cls += ' in-range';
+        }
+        html += `<div class="${cls}" data-iso="${iso}">${d}</div>`;
+      }
+
+      const totalCells = firstDow + daysInMonth;
+      const trailing = (7 - (totalCells % 7)) % 7;
+      for (let t = 1; t <= trailing; t++) {
+        html += `<div class="cal-day muted">${t}</div>`;
+      }
+
+      grid.innerHTML = html;
+      grid.querySelectorAll('[data-iso]').forEach((cell) => {
+        cell.onclick = () => {
+          const clicked = cell.dataset.iso;
+          if (clicked > TODAY_ISO) return;
+          if (pickStep === 0 || clicked < tempStartIso) {
+            tempStartIso = clicked;
+            tempEndIso = clicked;
+            pickStep = 1;
+          } else {
+            tempEndIso = clicked;
+            pickStep = 0;
+          }
+          renderCalendars();
+        };
+      });
+    }
+
+    function renderCalendars() {
+      document.getElementById('leftMonthSel').value = String(leftViewMonth);
+      document.getElementById('leftYearSel').value = String(leftViewYear);
+      document.getElementById('rightMonthSel').value = String(rightViewMonth);
+      document.getElementById('rightYearSel').value = String(rightViewYear);
+
+      buildSingleMonthGrid('leftDaysGrid', leftViewYear, leftViewMonth);
+      buildSingleMonthGrid('rightDaysGrid', rightViewYear, rightViewMonth);
+
+      document.getElementById('calPreviewText').textContent =
+        `${isoToDisplay(tempStartIso)} - ${isoToDisplay(tempEndIso)}`;
+    }
+
+    document.getElementById('openCalBtn').onclick = () => {
+      tempStartIso = appliedStartIso;
+      tempEndIso = appliedEndIso;
+      const [sy, sm] = appliedStartIso.split('-').map(Number);
+      const [ey, em] = appliedEndIso.split('-').map(Number);
+      leftViewYear = sy; leftViewMonth = sm - 1;
+      rightViewYear = ey; rightViewMonth = em - 1;
+      pickStep = 0;
+      renderCalendars();
+      document.getElementById('calBackdrop').classList.add('open');
+    };
+
+    document.getElementById('calCancelBtn').onclick = () => {
+      document.getElementById('calBackdrop').classList.remove('open');
+    };
+
+    document.getElementById('calApplyBtn').onclick = () => {
+      appliedStartIso = tempStartIso;
+      appliedEndIso = tempEndIso;
+      updateRangeTriggerLabel();
+      document.getElementById('calBackdrop').classList.remove('open');
+      applySelectedDateRange(true);
+      persistJournalNow(false);
+    };
+
+    // --- Persistent Closed Trades Journal (LocalStorage + Neon Auto-Sync) ---
+    function persistJournalNow(triggerCloudSync = true) {
+      try {
+        const snapshot = {
+          version: 1,
+          updatedAt: Date.now(),
+          appliedStartIso,
+          appliedEndIso,
+          balance,
+          peakEquity,
+          maxDrawdownPct,
+          equityHistory,
+          nextOrderId,
+          closedTrades
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+        const badge = document.getElementById('persistStatusBadge');
+        if (badge) {
+          badge.textContent = `💾 Tersimpan (${closedTrades.length} Trade)`;
+        }
+      } catch (_) {}
+
+      if (triggerCloudSync && closedTrades.length > 0) {
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = setTimeout(() => {
+          syncJournalToNeonSilent();
+        }, 1500);
+      }
+    }
+
+    async function syncJournalToNeonSilent() {
+      try {
+        const totalTrades = closedTrades.length;
+        if (!totalTrades) return;
+        const wins = closedTrades.filter((t) => t.pnl > 0).length;
+        const winRate = Number(((wins / totalTrades) * 100).toFixed(2));
+        const netPips = Number(closedTrades.reduce((a, t) => a + t.pips, 0).toFixed(1));
+
+        await fetch('/api/db-journal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: `[AUTO-SAVE] Jurnal Replay XAUUSD • ${totalTrades} Trades`,
+            dateRange: `${appliedStartIso} s/d ${appliedEndIso}`,
+            totalTrades,
+            winRate,
+            netPips,
+            notes: `Auto-Persisted | Balance: $${balance.toFixed(2)} | Max DD: ${maxDrawdownPct.toFixed(2)}%`,
+            payload: {
+              autoJournal: true,
+              balance,
+              peakEquity,
+              maxDrawdownPct,
+              equityHistory: equityHistory.slice(-150),
+              nextOrderId,
+              closedTrades: closedTrades.slice(0, 150)
+            }
+          })
+        });
+      } catch (_) {}
+    }
+
+    async function hydratePersistentJournal() {
+      let restored = false;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const data = JSON.parse(raw);
+          if (data && Array.isArray(data.closedTrades)) {
+            closedTrades = data.closedTrades;
+            balance = Number.isFinite(data.balance) ? data.balance : INITIAL_BALANCE;
+            peakEquity = Number.isFinite(data.peakEquity) ? data.peakEquity : Math.max(INITIAL_BALANCE, balance);
+            maxDrawdownPct = Number.isFinite(data.maxDrawdownPct) ? data.maxDrawdownPct : 0;
+            equityHistory = Array.isArray(data.equityHistory) && data.equityHistory.length
+              ? data.equityHistory
+              : [INITIAL_BALANCE, balance];
+            const maxId = closedTrades.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
+            nextOrderId = Math.max(Number(data.nextOrderId) || 1, maxId + 1);
+            if (data.appliedStartIso && data.appliedEndIso) {
+              appliedStartIso = data.appliedStartIso;
+              appliedEndIso = data.appliedEndIso;
+            }
+            restored = closedTrades.length > 0;
+          }
+        }
+      } catch (_) {}
+
+      if (!restored) {
+        try {
+          const res = await fetch('/api/db-journal');
+          const json = await res.json();
+          if (json.ok && Array.isArray(json.items)) {
+            const autoItem = json.items.find((it) => it?.payload?.autoJournal && Array.isArray(it.payload.closedTrades));
+            if (autoItem) {
+              const p = autoItem.payload;
+              closedTrades = p.closedTrades;
+              balance = Number(p.balance ?? INITIAL_BALANCE);
+              peakEquity = Number(p.peakEquity ?? Math.max(INITIAL_BALANCE, balance));
+              maxDrawdownPct = Number(p.maxDrawdownPct ?? 0);
+              equityHistory = Array.isArray(p.equityHistory) ? p.equityHistory : [INITIAL_BALANCE, balance];
+              const maxId = closedTrades.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
+              nextOrderId = Math.max(Number(p.nextOrderId) || 1, maxId + 1);
+              persistJournalNow(false);
+              restored = closedTrades.length > 0;
+            }
+          }
+        } catch (_) {}
+      }
+
+      updateRangeTriggerLabel();
+      const badge = document.getElementById('persistStatusBadge');
+      if (badge) {
+        badge.textContent = `💾 Tersimpan (${closedTrades.length} Trade)`;
+      }
+      if (restored) {
+        showToast(`Memulihkan ${closedTrades.length} jurnal transaksi tersimpan!`);
+      }
+    }
+
+    // --- Recursive Payload Collector & Normalization ---
+    function toUnixSec(val) {
+      if (val == null) return 0;
       if (typeof val === 'number') return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+      if (typeof val === 'object' && val.year && val.month && val.day) {
+        return Math.floor(Date.UTC(val.year, val.month - 1, val.day) / 1000);
+      }
       const s = String(val).trim();
+      if (!s || /^\d{1,2}:\d{2}$/.test(s)) return 0;
       if (/^\d+$/.test(s)) {
         const n = Number(s);
         return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
       }
-      const wibMatch = s.match(/^(\d{4}-\d{2}-\d{2})[\sT]+(\d{1,2}:\d{2})/);
-      if (wibMatch) {
-        const hhmm = wibMatch[2].padStart(5, '0');
-        const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
-        if (hasTz) {
-          const ms = Date.parse(s);
-          return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
-        }
-        const ms = Date.parse(wibMatch[1] + 'T' + hhmm + ':00+07:00');
-        return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
-      }
-      const dateOnly = s.match(/^(\d{4}-\d{2}-\d{2})$/);
-      if (dateOnly) {
-        const ms = Date.parse(dateOnly[1] + 'T20:30:00+07:00');
-        return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
-      }
-      const ms = Date.parse(s);
-      return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+      const normalized = s.includes('T') ? s : s.replace(' ', 'T');
+      const withTz = /([+-]\d{2}:?\d{2}|Z)$/i.test(normalized) ? normalized : `${normalized}Z`;
+      const parsed = Date.parse(withTz);
+      return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
     }
 
-    function parseEventEpochSec(ev) {
+    function normalizeCandle(c) {
+      if (Array.isArray(c) && c.length >= 5) {
+        const t = toUnixSec(c[0]);
+        return t ? { time: t, open: +c[1], high: +c[2], low: +c[3], close: +c[4] } : null;
+      }
+      if (!c || typeof c !== 'object') return null;
+      const t = toUnixSec(c.time ?? c.timestamp ?? c.t ?? c.date ?? c.openTime ?? c.datetime);
+      const open = Number(c.open ?? c.o);
+      const high = Number(c.high ?? c.h);
+      const low = Number(c.low ?? c.l);
+      const close = Number(c.close ?? c.c);
+      if (!t || !Number.isFinite(open) || !Number.isFinite(close)) return null;
+      return { time: t, open, high, low, close };
+    }
+
+    function classifyMacroClient(title, code = '') {
+      const c = String(code || '').toUpperCase();
+      if (c === 'NFP') return 'NFP';
+      if (c === 'CPI') return 'CPI';
+      if (c === 'RATE' || c === 'FOMC' || c === 'FED') return 'SUKU BUNGA';
+      const t = String(title || '').toLowerCase();
+      if (/non-farm|nonfarm|\bnfp\b|employment change|payrolls/.test(t)) return 'NFP';
+      if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
+      if (/federal funds|fed funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
+      return 'MAKRO';
+    }
+
+    function normalizeEventClient(ev) {
       if (!ev || typeof ev !== 'object') return null;
-      const numKeys = ['timestamp', 'unix', 'ts', 'epoch', 'timeSec', 'timeMs'];
-      for (let i = 0; i < numKeys.length; i++) {
-        const v = ev[numKeys[i]];
-        if (typeof v === 'number' && v > 100000000) {
-          return v > 1e11 ? Math.floor(v / 1000) : Math.floor(v);
-        }
+      let t = toUnixSec(ev.time ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.timestamp ?? ev.datetime);
+      const rawDate = ev.dateISO ?? ev.date;
+      if (!t && rawDate) {
+        const d = String(rawDate).slice(0, 10);
+        const tm = String(ev.timeWIB || ev.timeWib || ev.time || '20:30').match(/(\d{1,2}):(\d{2})/);
+        const hhmm = tm ? `${tm[1].padStart(2, '0')}:${tm[2]}` : '20:30';
+        const p = Date.parse(`${d}T${hhmm}:00+07:00`);
+        if (Number.isFinite(p)) t = Math.floor(p / 1000);
       }
-      if (typeof ev.time === 'number' && ev.time > 100000000) {
-        return ev.time > 1e11 ? Math.floor(ev.time / 1000) : Math.floor(ev.time);
-      }
-      const dateStr = String(ev.date ?? ev.dateStr ?? ev.day ?? '').trim();
-      const timeStr = String(ev.timeWib ?? ev.time ?? ev.hour ?? '').trim();
-      const ymdMatch = dateStr.match(/^(\d{4}-\d{2}-\d{2})/);
-      if (ymdMatch) {
-        const ymd = ymdMatch[1];
-        const hmMatch = timeStr.match(/(\d{1,2}):(\d{2})\s*(am|pm)?/i);
-        if (hmMatch) {
-          let hh = parseInt(hmMatch[1], 10);
-          const mm = hmMatch[2];
-          const ampm = (hmMatch[3] || '').toLowerCase();
-          if (ampm === 'pm' && hh < 12) hh += 12;
-          if (ampm === 'am' && hh === 12) hh = 0;
-          const hhStr = String(hh).padStart(2, '0');
-          const tzOffset = ampm ? '-05:00' : '+07:00';
-          const ms = Date.parse(`${ymd}T${hhStr}:${mm}:00${tzOffset}`);
-          if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
-        }
-        const fallbackDateSec = parseEpochSec(dateStr);
-        if (fallbackDateSec) return fallbackDateSec;
-      }
-      const strCandidates = [ev.datetime, ev.iso, ev.releaseTime, ev.timeWib, ev.time, ev.date];
-      for (let i = 0; i < strCandidates.length; i++) {
-        const parsed = parseEpochSec(strCandidates[i]);
-        if (parsed) return parsed;
-      }
-      return null;
-    }
-
-    function detectCoreNewsType(title) {
-      const s = String(title || '').toLowerCase();
-      if (!s) return null;
-      if (/non[-\s]?farm|nfp|payroll/.test(s)) return 'NFP';
-      if (/\bcpi\b|consumer price|inflation/.test(s)) return 'CPI';
-      if (/fomc|federal funds|fed funds|fed rate|interest rate|rate decision|rate statement|monetary policy/.test(s)) return 'FOMC';
-      return null;
-    }
-
-    function parseNum(v) {
-      if (v === null || v === undefined) return null;
-      const cleaned = String(v).replace(/[^0-9.\-+]/g, '');
-      const n = parseFloat(cleaned);
-      return Number.isFinite(n) ? n : null;
-    }
-
-    function analyzeThreeNews(payload) {
-      const t0 = performance.now();
-      const trades = Array.isArray(payload.trades) ? payload.trades : [];
-      const rawEvents = [
-        ...(Array.isArray(payload.events) ? payload.events : []),
-        ...VERIFIED_2026_CORE_SCHEDULE
-      ];
-
-      const seenEvKeys = new Set();
-      const coreEvents = [];
-      for (let i = 0; i < rawEvents.length; i++) {
-        const ev = rawEvents[i];
-        const title = ev.title ?? ev.event ?? ev.name ?? ev.indicator ?? '';
-        const coreType = detectCoreNewsType(title);
-        const sec = parseEventEpochSec(ev);
-        if (coreType && sec) {
-          // Deduplikasi per jenis berita dalam rentang 3 hari agar tidak ganda
-          const dedupKey = `${coreType}|${Math.floor(sec / (3 * 86400))}`;
-          if (seenEvKeys.has(dedupKey)) continue;
-          seenEvKeys.add(dedupKey);
-
-          const act = parseNum(ev.actual);
-          const fc = parseNum(ev.forecast);
-          let usdBias = null;
-          if (act !== null && fc !== null && act !== fc) {
-            usdBias = act > fc ? 'SELL' : 'BUY';
-          }
-          coreEvents.push({ sec, coreType, usdBias });
-        }
-      }
-      coreEvents.sort((a, b) => a.sec - b.sec);
-
-      const stats = {
-        NFP: { key: 'NFP', label: '1. NFP (Non-Farm Payrolls)', total: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
-        CPI: { key: 'CPI', label: '2. CPI (Inflasi y/y & m/m)', total: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
-        FOMC: { key: 'FOMC', label: '3. Suku Bunga (FOMC / Fed)', total: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 }
+      const title = ev.title ?? ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name;
+      if (!t || !title) return null;
+      const chkAct = String(ev.actualStr ?? ev.actual ?? '').trim();
+      const chkFc = String(ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '').trim();
+      const chkPrev = String(ev.previousStr ?? ev.previous ?? '').trim();
+      if ((!chkAct || chkAct === '-') && (!chkFc || chkFc === '-') && (!chkPrev || chkPrev === '-')) return null;
+      const rawImp = String(ev.impact || 'HIGH').toUpperCase();
+      const impact = rawImp.includes('LOW') ? 'LOW' : rawImp.includes('MED') ? 'MEDIUM' : 'HIGH';
+      return {
+        time: t,
+        category: ev.category || classifyMacroClient(title, ev.code),
+        impact,
+        title: String(title).trim(),
+        actual: String(ev.actualStr ?? ev.actual ?? '').trim() || '-',
+        forecast: String(ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '').trim() || '-',
+        previous: String(ev.previousStr ?? ev.previous ?? '').trim() || '-',
+        note: ev.note || '',
+        country: ev.country || 'Amerika Serikat'
       };
+    }
 
-      let nonCoreCount = 0;
+    function collectArraysFromPayload(root) {
+      let bestCandles = [];
+      const eventLists = [];
+      const seen = new Set();
 
-      for (let i = 0; i < trades.length; i++) {
-        const tr = trades[i];
-        const pnl = Number(tr.pnl ?? tr.profit ?? 0) || 0;
-        const pips = Number(tr.pips ?? 0) || 0;
-        const isWin = pnl > 0;
-        const isLoss = pnl < 0;
-        const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? '').toUpperCase();
-        const dir = dirRaw.includes('SELL') ? 'SELL' : 'BUY';
-        const entrySec = parseEpochSec(tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp);
+      function walk(node, depth) {
+        if (!node || typeof node !== 'object' || depth > 5 || seen.has(node)) return;
+        seen.add(node);
 
-        let matchedEv = null;
-        const directTag = detectCoreNewsType(
-          `${tr.catalyst || ''} ${tr.event || ''} ${tr.news || ''} ${tr.reason || ''} ${tr.note || ''}`
-        );
-
-        // Cocokkan transaksi dengan rilis NFP / CPI / FOMC terdekat (-12 jam pre-news s/d +120 jam / 5 hari pasca-rilis)
-        if (entrySec && coreEvents.length) {
-          let bestScore = Infinity;
-          for (let j = 0; j < coreEvents.length; j++) {
-            const diffHrs = (entrySec - coreEvents[j].sec) / 3600;
-            if (diffHrs >= -12 && diffHrs <= 120) {
-              const penalty = diffHrs < 0 ? Math.abs(diffHrs) * 4 : diffHrs;
-              if (penalty < bestScore) {
-                bestScore = penalty;
-                matchedEv = coreEvents[j];
-              }
+        if (Array.isArray(node) && node.length > 0) {
+          const sample = node[0];
+          if (Array.isArray(sample) && sample.length >= 5 && normalizeCandle(sample)) {
+            if (node.length > bestCandles.length) bestCandles = node;
+          } else if (sample && typeof sample === 'object') {
+            if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
+              if (node.length > bestCandles.length) bestCandles = node;
+            } else if (
+              'indicator' in sample || 'event' in sample || 'title' in sample ||
+              'newsName' in sample || 'actual' in sample || 'actualStr' in sample || 'newsTime' in sample
+            ) {
+              eventLists.push(node);
             }
           }
+          return;
         }
 
-        const coreType = directTag || (matchedEv ? matchedEv.coreType : null);
-        if (coreType && stats[coreType]) {
-          const ns = stats[coreType];
-          ns.total++;
-          ns.netPnl += pnl;
-          ns.netPips += pips;
-          if (dir === 'BUY') {
-            ns.buyTotal++;
-            if (isWin) ns.buyWins++;
-          } else {
-            ns.sellTotal++;
-            if (isWin) ns.sellWins++;
-          }
-          if (matchedEv && matchedEv.usdBias) {
-            if (dir === matchedEv.usdBias) {
-              ns.alignedTotal++;
-              if (isWin) ns.alignedWins++;
-            } else {
-              ns.counterTotal++;
-              if (isWin) ns.counterWins++;
-            }
-          }
-          if (isWin) {
-            ns.wins++;
-            ns.grossProfit += pnl;
-            ns.curLossStreak = 0;
-          } else if (isLoss) {
-            ns.losses++;
-            ns.grossLoss += Math.abs(pnl);
-            ns.curLossStreak++;
-            if (ns.curLossStreak > ns.maxLossStreak) ns.maxLossStreak = ns.curLossStreak;
-          }
-        } else {
-          nonCoreCount++;
+        for (const key of Object.keys(node)) {
+          walk(node[key], depth + 1);
         }
       }
 
-      const list = ['NFP', 'CPI', 'FOMC'].map((k) => {
-        const s = stats[k];
-        const winRate = s.total > 0 ? (s.wins / s.total) * 100 : 0;
-        const lossRate = s.total > 0 ? (s.losses / s.total) * 100 : 0;
-        const pf = s.grossLoss > 0 ? (s.grossProfit / s.grossLoss) : (s.grossProfit > 0 ? 99.9 : 0);
-        return { ...s, winRate, lossRate, pf };
+      walk(root, 0);
+      return { rawCandles: bestCandles, rawEvents: eventLists.flat() };
+    }
+
+    function formatWib(unixSec) {
+      return new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      }).format(new Date(unixSec * 1000)) + ' WIB';
+    }
+
+    function formatShortDateWib(unixSec) {
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      }).format(new Date(unixSec * 1000));
+    }
+
+    function getMarketSessionWib(unixSec) {
+      const h = Number(new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false
+      }).format(new Date(unixSec * 1000)));
+      if (h >= 19 && h <= 23) return '🔥 LONDON–NY OVERLAP';
+      if (h >= 14 && h < 19) return '🇬🇧 SESI LONDON';
+      if (h >= 0 && h < 4) return '🇺🇸 SESI NEW YORK';
+      return '🌏 SESI ASIA';
+    }
+
+    function clearPriceLines(pos) {
+      try {
+        if (pos.entryLine) candleSeries.removePriceLine(pos.entryLine);
+        if (pos.tpLine) candleSeries.removePriceLine(pos.tpLine);
+        if (pos.slLine) candleSeries.removePriceLine(pos.slLine);
+      } catch (_) {}
+    }
+
+    function attachPriceLines(pos) {
+      pos.entryLine = candleSeries.createPriceLine({
+        price: pos.entryPrice, color: '#38bdf8', lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Solid, axisLabelVisible: true,
+        title: `${pos.side} ${pos.lot}`
+      });
+      pos.tpLine = candleSeries.createPriceLine({
+        price: pos.tpPrice, color: '#10b981', lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'TP'
+      });
+      pos.slLine = candleSeries.createPriceLine({
+        price: pos.slPrice, color: '#ef4444', lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'SL'
+      });
+    }
+
+    function pushStateSnapshot() {
+      stateHistoryStack.push({
+        index: currentIndex,
+        balance,
+        peakEquity,
+        maxDrawdownPct,
+        equityHistory: [...equityHistory],
+        nextOrderId,
+        openPositions: openPositions.map((p) => ({
+          id: p.id, side: p.side, lot: p.lot,
+          entryPrice: p.entryPrice, slPrice: p.slPrice, tpPrice: p.tpPrice,
+          entryTime: p.entryTime, entryIndex: p.entryIndex
+        })),
+        closedTrades: closedTrades.map((t) => ({ ...t }))
+      });
+      if (stateHistoryStack.length > 400) stateHistoryStack.shift();
+    }
+
+    function restoreStateSnapshot(snap) {
+      openPositions.forEach(clearPriceLines);
+      currentIndex = snap.index;
+      balance = snap.balance;
+      peakEquity = snap.peakEquity;
+      maxDrawdownPct = snap.maxDrawdownPct;
+      equityHistory = [...snap.equityHistory];
+      nextOrderId = snap.nextOrderId;
+      closedTrades = snap.closedTrades.map((t) => ({ ...t }));
+      openPositions = snap.openPositions.map((p) => {
+        const cloned = { ...p };
+        attachPriceLines(cloned);
+        return cloned;
+      });
+      persistJournalNow(false);
+    }
+
+    function resetOpenPositionsOnly() {
+      stopPlayback();
+      stopLiveMode();
+      openPositions.forEach(clearPriceLines);
+      openPositions = [];
+      stateHistoryStack = [];
+      if (allCandles.length) {
+        currentIndex = rangeStartCursor;
+      }
+      renderReplayState(true);
+      showToast('Posisi aktif direset (Jurnal tertutup tetap aman).');
+    }
+
+    function applySelectedDateRange(jumpToStart = true) {
+      stopPlayback();
+      stopLiveMode();
+
+      const startSec = Math.floor(Date.parse(`${appliedStartIso}T00:00:00+07:00`) / 1000);
+      const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59+07:00`) / 1000);
+
+      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
+      populateMacroEventsUI();
+
+      if (!rawArchiveCandles.length) return;
+
+      let firstIdxInArchive = rawArchiveCandles.findIndex((c) => c.time >= startSec && c.time <= endSec);
+      if (firstIdxInArchive < 0) {
+        showToast('Tidak ada data candle pada rentang tanggal tersebut (pasar libur/akhir pekan).', true);
+        return;
+      }
+
+      // Lewati stub candle libur 0-range (open === high === low === close) jika candle berikutnya masih di rentang sama
+      while (
+        firstIdxInArchive + 1 < rawArchiveCandles.length &&
+        rawArchiveCandles[firstIdxInArchive + 1].time <= endSec &&
+        rawArchiveCandles[firstIdxInArchive].high === rawArchiveCandles[firstIdxInArchive].low
+      ) {
+        firstIdxInArchive++;
+      }
+
+      // Sertakan 80 candle konteks historis sebelumnya agar chart langsung terisi penuh seperti TradingView Bar Replay
+      const contextStartIdx = Math.max(0, firstIdxInArchive - 80);
+      const sliced = [];
+      let targetCursor = 0;
+      for (let i = contextStartIdx; i < rawArchiveCandles.length; i++) {
+        const c = rawArchiveCandles[i];
+        if (c.time > endSec) break;
+        if (i === firstIdxInArchive) targetCursor = sliced.length;
+        sliced.push(c);
+      }
+
+      allCandles = sliced;
+      openPositions.forEach(clearPriceLines);
+      openPositions = [];
+      stateHistoryStack = [];
+      rangeStartCursor = targetCursor;
+      if (jumpToStart) {
+        currentIndex = targetCursor;
+      }
+      renderReplayState(true);
+      setTimeout(() => {
+        const visibleBars = Math.min(85, currentIndex + 1);
+        chart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, currentIndex - visibleBars + 5),
+          to: currentIndex + 6
+        });
+      }, 60);
+    }
+
+    function populateMacroEventsUI() {
+      const sel = document.getElementById('eventJumpSelect');
+      const pillsBox = document.getElementById('macroPillsContainer');
+      const countLbl = document.getElementById('macroCountLabel');
+
+      const filteredList = allEvents
+        .map((ev, origIdx) => ({ ev, origIdx }))
+        .filter(({ ev }) => activeNewsCatFilter === 'ALL' || ev.category === activeNewsCatFilter);
+
+      countLbl.textContent = `📰 RILIS BERITA MAKRO TERVERIFIKASI (${filteredList.length} / ${allEvents.length} EVENT):`;
+
+      if (!filteredList.length) {
+        sel.innerHTML = '<option value="">Tidak ada jadwal NFP/CPI/Suku Bunga pada rentang ini</option>';
+        pillsBox.innerHTML = '<div style="width:100%;font-size:11px;color:var(--muted);white-space:normal;line-height:1.4;">Pilih rentang tahun/bulan lain untuk melihat rilis NFP, CPI, &amp; Suku Bunga.</div>';
+        return;
+      }
+
+      sel.innerHTML = filteredList.map(({ ev, origIdx }) => (
+        `<option value="${origIdx}">[${ev.category}] ${formatWib(ev.time)} • ${ev.title} (Act: ${ev.actual} / Fc: ${ev.forecast})</option>`
+      )).join('');
+
+      pillsBox.innerHTML = filteredList.map(({ ev, origIdx }) => `
+        <button type="button" class="macro-pill" data-ev-idx="${origIdx}">
+          <div><span class="macro-cat">${ev.category}</span><strong>${ev.title}</strong></div>
+          <div style="color:var(--muted);font-size:10px;margin-top:2px;">
+            ${formatShortDateWib(ev.time)} WIB • ${ev.actual === '-' && ev.forecast === '-' ? '<span style="color:#94a3b8;">FOMC Statement (Tanpa angka)</span>' : `Act: <strong style="color:#f8fafc;">${ev.actual}</strong> | Fc: ${ev.forecast}`}
+          </div>
+        </button>
+      `).join('');
+
+      pillsBox.querySelectorAll('[data-ev-idx]').forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.evIdx);
+          const ev = allEvents[idx];
+          jumpToEventIndex(idx);
+          if (ev) openTvNewsCard([ev], null);
+        };
+      });
+    }
+
+    document.querySelectorAll('[data-news-cat]').forEach((chip) => {
+      chip.onclick = () => {
+        document.querySelectorAll('[data-news-cat]').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        activeNewsCatFilter = chip.dataset.newsCat;
+        populateMacroEventsUI();
+      };
+    });
+
+    async function loadMarketData() {
+      await hydratePersistentJournal();
+
+      const clockEl = document.getElementById('simClock');
+      clockEl.textContent = 'Mengunduh data asli Dukascopy & Arsip Berita...';
+
+      try {
+        const [stratRes, newsRes, histRes] = await Promise.allSettled([
+          fetch('/api/xau-strategy?startYear=2020&endYear=2026'),
+          fetch('/api/replay-news'),
+          fetch('/api/history')
+        ]);
+
+        const stratJson = stratRes.status === 'fulfilled' && stratRes.value.ok ? await stratRes.value.json() : {};
+        const newsJson = newsRes.status === 'fulfilled' && newsRes.value.ok ? await newsRes.value.json() : {};
+        const histJson = histRes.status === 'fulfilled' && histRes.value.ok ? await histRes.value.json() : {};
+
+        const { rawCandles, rawEvents: stratEvents } = collectArraysFromPayload(stratJson);
+        const { rawEvents: histEvents } = collectArraysFromPayload(histJson);
+
+        const cMap = new Map();
+        for (const item of rawCandles) {
+          const norm = normalizeCandle(item);
+          if (norm) cMap.set(norm.time, norm);
+        }
+        rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
+
+        const eMap = new Map();
+        const combinedEvents = [
+          ...(Array.isArray(newsJson.events) ? newsJson.events : []),
+          ...stratEvents,
+          ...histEvents,
+          ...(Array.isArray(histJson) ? histJson : [])
+        ];
+        for (const rawEv of combinedEvents) {
+          const norm = normalizeEventClient(rawEv);
+          if (norm) eMap.set(`${norm.time}-${norm.category}`, norm);
+        }
+        rawArchiveEvents = Array.from(eMap.values()).sort((a, b) => a.time - b.time);
+
+        applySelectedDateRange(true);
+
+        if (!rawArchiveCandles.length) {
+          clockEl.textContent = 'Data OHLC kosong';
+          return;
+        }
+
+        showToast(`Siap! ${allCandles.length} candle H4 & ${allEvents.length} berita makro dimuat.`);
+      } catch (err) {
+        clockEl.textContent = 'Gagal memuat data: ' + err.message;
+        showToast('Gagal memuat data pasar: ' + err.message, true);
+      }
+    }
+
+    function findCandleIndexForEvent(candles, evTime) {
+      if (!candles || !candles.length) return -1;
+      const idx = candles.findIndex((c) => c.time >= evTime);
+      return idx >= 0 ? idx : candles.length - 1;
+    }
+
+    function jumpToEventIndex(idx) {
+      const ev = allEvents[idx];
+      if (!ev || !allCandles.length) {
+        showToast('Tidak ada jadwal berita berikutnya pada rentang ini.', true);
+        return;
+      }
+      stopPlayback();
+      stopLiveMode();
+      let foundBar = findCandleIndexForEvent(allCandles, ev.time);
+      if (foundBar < 0) foundBar = allCandles.length - 1;
+      currentIndex = Math.max(3, foundBar - 3);
+      stateHistoryStack = [];
+      document.getElementById('eventJumpSelect').value = String(idx);
+      renderReplayState(true);
+      chart.timeScale().scrollToRealTime();
+      showToast(`Pra-Rilis (-3 H4): [${ev.category}] ${ev.title} (${formatWib(ev.time)})`);
+    }
+
+    function jumpToNextNewsEvent() {
+      if (!allEvents.length || !allCandles.length) return;
+      const curTime = allCandles[currentIndex]?.time || 0;
+      const nextIdx = allEvents.findIndex((e) => e.time > curTime + 14400);
+      jumpToEventIndex(nextIdx >= 0 ? nextIdx : 0);
+    }
+
+    async function runLiveCycle(mySeq) {
+      if (!isLiveMode || mySeq !== liveSeq) return;
+      const nowSec = Math.floor(Date.now() / 1000);
+      document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
+
+      try {
+        const res = await fetch('/api/live-xau');
+        const json = await res.json();
+        if (!isLiveMode || mySeq !== liveSeq) return;
+
+        if (json.ok && json.price) {
+          const livePrice = Number(json.price);
+          latestQuote = {
+            bid: Number(json.bid || livePrice),
+            ask: Number(json.ask || livePrice),
+            mid: livePrice,
+            source: json.source || 'Spot XAU/USD'
+          };
+
+          const h4Bucket = Math.floor(nowSec / 14400) * 14400;
+          let last = allCandles[allCandles.length - 1];
+          const isNewBar = !last || last.time < h4Bucket;
+
+          if (isNewBar) {
+            const openPrice = last ? last.close : livePrice;
+            last = {
+              time: h4Bucket,
+              open: openPrice,
+              high: Math.max(openPrice, livePrice),
+              low: Math.min(openPrice, livePrice),
+              close: livePrice
+            };
+            allCandles.push(last);
+            currentIndex = allCandles.length - 1;
+            candleSeries.setData(allCandles);
+          } else {
+            last.high = Math.max(last.high, livePrice);
+            last.low = Math.min(last.low, livePrice);
+            last.close = livePrice;
+            currentIndex = allCandles.length - 1;
+            candleSeries.update(last);
+          }
+
+          evaluateOpenPositionsOnCandle(last);
+          updateHudAndPositions(last);
+          document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
+          document.getElementById('simPrice').textContent = `${livePrice.toFixed(2)} (B:${latestQuote.bid.toFixed(2)} / A:${latestQuote.ask.toFixed(2)})`;
+          document.getElementById('dataSourceBadge').textContent = `🔴 ${latestQuote.source.toUpperCase()}`;
+        }
+      } catch (_) {}
+
+      if (isLiveMode && mySeq === liveSeq) {
+        liveLoopTimer = setTimeout(() => runLiveCycle(mySeq), 3500);
+      }
+    }
+
+    function toggleLiveMode() {
+      if (isLiveMode) {
+        stopLiveMode();
+        renderReplayState(true);
+        return;
+      }
+      stopPlayback();
+      isLiveMode = true;
+      liveSeq++;
+      const btn = document.getElementById('liveModeBtn');
+      btn.classList.add('active');
+      btn.textContent = '⏹️ Stop';
+      document.getElementById('modeLabel').textContent = 'LIVE:';
+      allCandles = [...rawArchiveCandles];
+      currentIndex = Math.max(0, allCandles.length - 1);
+      renderReplayState(true);
+      chart.timeScale().scrollToRealTime();
+      runLiveCycle(liveSeq);
+      showToast('Live Real-Time XAU/USD aktif');
+    }
+
+    function stopLiveMode() {
+      isLiveMode = false;
+      liveSeq++;
+      if (liveLoopTimer) {
+        clearTimeout(liveLoopTimer);
+        liveLoopTimer = null;
+      }
+      latestQuote = { bid: null, ask: null, mid: null, source: 'DUKASCOPY H4' };
+      const btn = document.getElementById('liveModeBtn');
+      btn.classList.remove('active');
+      btn.textContent = '🔴 Live';
+      document.getElementById('modeLabel').textContent = 'WAKTU:';
+      document.getElementById('dataSourceBadge').textContent = 'DUKASCOPY H4';
+    }
+
+    function evaluateOpenPositionsOnCandle(candle) {
+      const stillOpen = [];
+      let anyClosed = false;
+
+      for (const pos of openPositions) {
+        let hitPrice = null;
+        let reason = '';
+
+        if (pos.side === 'BUY') {
+          const hitSl = candle.low <= pos.slPrice;
+          const hitTp = candle.high >= pos.tpPrice;
+          if (hitSl && hitTp) {
+            const distSl = Math.abs(candle.open - pos.slPrice);
+            const distTp = Math.abs(candle.open - pos.tpPrice);
+            if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+            else { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+          } else if (hitSl) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+          else if (hitTp) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+        } else {
+          const hitSl = candle.high >= pos.slPrice;
+          const hitTp = candle.low <= pos.tpPrice;
+          if (hitSl && hitTp) {
+            const distSl = Math.abs(candle.open - pos.slPrice);
+            const distTp = Math.abs(candle.open - pos.tpPrice);
+            if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+            else { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+          } else if (hitSl) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+          else if (hitTp) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+        }
+
+        if (hitPrice !== null) {
+          closePosition(pos, hitPrice, candle.time, reason, false, false);
+          anyClosed = true;
+        } else {
+          stillOpen.push(pos);
+        }
+      }
+      openPositions = stillOpen;
+      if (anyClosed) persistJournalNow(true);
+    }
+
+    function closePosition(pos, exitPrice, exitTime, reason, removeFromArray = true, saveNow = true) {
+      clearPriceLines(pos);
+      const diff = pos.side === 'BUY' ? (exitPrice - pos.entryPrice) : (pos.entryPrice - exitPrice);
+      const pips = Number((diff / PIP_SIZE).toFixed(1));
+      const pnl = Number((pips * PIP_VALUE_PER_LOT * pos.lot).toFixed(2));
+      balance = Number((balance + pnl).toFixed(2));
+      equityHistory.push(balance);
+
+      closedTrades.unshift({
+        id: pos.id,
+        side: pos.side,
+        lot: pos.lot,
+        entryTime: pos.entryTime,
+        exitTime,
+        entryPrice: pos.entryPrice,
+        exitPrice,
+        reason,
+        pips,
+        pnl,
+        barsHeld: Math.max(1, currentIndex - pos.entryIndex)
       });
 
-      const active = list.filter((n) => n.total > 0);
-      const mostProfitable = [...active].sort((a, b) => (b.netPnl - a.netPnl) || (b.winRate - a.winRate))[0] || null;
-      const mostLoss = [...active].sort((a, b) => (a.netPnl - b.netPnl) || (b.lossRate - a.lossRate))[0] || null;
-
-      return {
-        elapsedMs: performance.now() - t0,
-        indexedCoreEventsCount: coreEvents.length,
-        totalTrades: trades.length,
-        nonCoreCount,
-        list,
-        mostProfitable,
-        mostLoss
-      };
+      if (removeFromArray) {
+        openPositions = openPositions.filter((p) => p.id !== pos.id);
+      }
+      if (saveNow) {
+        persistJournalNow(true);
+      }
     }
 
-    self.onmessage = function (e) {
-      const { reqId, payload } = e.data || {};
-      self.postMessage({ reqId, result: analyzeThreeNews(payload || {}) });
+    function openMarketOrder(side) {
+      const candle = allCandles[currentIndex];
+      if (!candle) return;
+      pushStateSnapshot();
+
+      const lot = Math.max(0.01, Number(document.getElementById('lotInput').value || 0.1));
+      const slPips = Math.max(10, Number(document.getElementById('slPipsInput').value || 200));
+      const tpPips = Math.max(10, Number(document.getElementById('tpPipsInput').value || 400));
+
+      const entryPrice = isLiveMode && latestQuote.ask && latestQuote.bid
+        ? (side === 'BUY' ? latestQuote.ask : latestQuote.bid)
+        : candle.close;
+
+      const slPrice = side === 'BUY'
+        ? Number((entryPrice - slPips * PIP_SIZE).toFixed(2))
+        : Number((entryPrice + slPips * PIP_SIZE).toFixed(2));
+      const tpPrice = side === 'BUY'
+        ? Number((entryPrice + tpPips * PIP_SIZE).toFixed(2))
+        : Number((entryPrice - tpPips * PIP_SIZE).toFixed(2));
+
+      const pos = {
+        id: nextOrderId++,
+        side,
+        lot,
+        entryPrice,
+        slPrice,
+        tpPrice,
+        entryTime: isLiveMode ? Math.floor(Date.now() / 1000) : candle.time,
+        entryIndex: currentIndex
+      };
+      attachPriceLines(pos);
+      openPositions.push(pos);
+      updateHudAndPositions(candle);
+      showToast(`${side} ${lot} lot @ ${entryPrice.toFixed(2)}`);
+    }
+
+    function stepForward() {
+      if (isLiveMode) stopLiveMode();
+      if (currentIndex >= allCandles.length - 1) {
+        stopPlayback();
+        showToast('Mencapai akhir rentang tanggal.');
+        return;
+      }
+      pushStateSnapshot();
+      currentIndex++;
+      const newCandle = allCandles[currentIndex];
+      evaluateOpenPositionsOnCandle(newCandle);
+      renderReplayState(true);
+    }
+
+    function stepBackward() {
+      if (isLiveMode) stopLiveMode();
+      stopPlayback();
+      if (stateHistoryStack.length > 0) {
+        const prev = stateHistoryStack.pop();
+        restoreStateSnapshot(prev);
+        renderReplayState(true);
+        return;
+      }
+      if (currentIndex <= 1) return;
+      currentIndex--;
+      renderReplayState(true);
+    }
+
+    function togglePlay() {
+      if (isLiveMode) stopLiveMode();
+      if (playTimer) {
+        stopPlayback();
+      } else {
+        const ms = Number(document.getElementById('speedSelect').value || 600);
+        document.getElementById('playPauseBtn').textContent = '⏸️ Pause';
+        playTimer = setInterval(stepForward, ms);
+      }
+    }
+
+    function stopPlayback() {
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+      }
+      document.getElementById('playPauseBtn').textContent = '▶️ Play';
+    }
+
+    function formatTvCardDate(unixSec) {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Jakarta',
+        month: 'short', day: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).format(new Date(unixSec * 1000));
+    }
+
+    function openTvNewsCard(eventsGroup, jumpTime = null) {
+      const modal = document.getElementById('tvNewsCardModal');
+      const body = document.getElementById('tvNewsCardBody');
+      if (!eventsGroup || !eventsGroup.length) return;
+
+      body.innerHTML = eventsGroup.map((ev) => `
+        <div class="tv-ev-block">
+          <div class="tv-ev-title">${ev.title}</div>
+          <div class="tv-ev-sub">
+            <span>${formatTvCardDate(ev.time)} WIB</span>
+            <span class="tv-imp-badge tv-imp-${ev.impact || 'HIGH'}">${ev.impact || 'HIGH'}</span>
+          </div>
+          <div class="tv-kv-row"><span>Actual</span><strong class="mono">${ev.actual}</strong></div>
+          <div class="tv-kv-row"><span>Consensus</span><strong class="mono">${ev.forecast}</strong></div>
+          <div class="tv-kv-row"><span>Previous</span><strong class="mono">${ev.previous}</strong></div>
+          <div class="tv-kv-row"><span>Country</span><strong>${ev.country || 'Amerika Serikat'} 🇺🇸</strong></div>
+          ${ev.note ? `<div style="margin-top:8px;padding:6px 8px;border-radius:6px;background:rgba(148,163,184,0.1);font-size:11px;color:#94a3b8;">ℹ️ ${ev.note}</div>` : ''}
+        </div>
+      `).join('') + `
+        <div style="margin-top:14px;display:flex;gap:8px;">
+          ${jumpTime ? `<button type="button" class="btn btn-gold" style="flex:1;" id="tvCardJumpBtn">⚡ Lompat Pra-Rilis (-3 H4)</button>` : ''}
+          <button type="button" class="btn" style="flex:1;" id="tvCardCloseBtn">Tutup</button>
+        </div>
+      `;
+
+      modal.classList.add('open');
+      document.getElementById('tvCardCloseBtn').onclick = () => modal.classList.remove('open');
+      const jBtn = document.getElementById('tvCardJumpBtn');
+      if (jBtn && jumpTime) {
+        jBtn.onclick = () => {
+          modal.classList.remove('open');
+          const idx = allEvents.findIndex((e) => e.time === jumpTime);
+          if (idx >= 0) jumpToEventIndex(idx);
+        };
+      }
+    }
+
+    document.getElementById('tvNewsCardModal').onclick = (e) => {
+      if (e.target.id === 'tvNewsCardModal') e.target.classList.remove('open');
     };
-  }
 
-  function getThreeNewsWorker() {
-    if (workerInstance) return workerInstance;
-    try {
-      const blob = new Blob([`(${threeNewsWorkerMain.toString()})();`], { type: 'application/javascript' });
-      workerInstance = new Worker(URL.createObjectURL(blob));
-      workerInstance.onmessage = (e) => {
-        const { reqId, result } = e.data || {};
-        const fn = pendingReqs.get(reqId);
-        if (fn) {
-          pendingReqs.delete(reqId);
-          fn(result);
-        }
-      };
-    } catch (_) {
-      workerInstance = null;
+    function renderBottomChartFlagPins() {
+      const layer = document.getElementById('chartFlagLayer');
+      if (!layer || !allCandles.length) return;
+      const visible = allCandles.slice(0, currentIndex + 1);
+      if (!visible.length) { layer.innerHTML = ''; return; }
+
+      const maxTime = visible[visible.length - 1].time;
+      const revealed = allEvents.filter((e) => e.time <= maxTime);
+      if (!revealed.length) { layer.innerHTML = ''; return; }
+
+      // Kelompokkan berita ke candle H4 pemilik rentang waktu rilis [c.time, c.time + 14400)
+      const buckets = new Map();
+      for (const ev of revealed) {
+        let barIdx = findCandleIndexForEvent(visible, ev.time);
+        if (barIdx < 0) barIdx = visible.length - 1;
+        const barTime = visible[barIdx].time;
+        if (!buckets.has(barTime)) buckets.set(barTime, []);
+        buckets.get(barTime).push(ev);
+      }
+
+      const layerW = layer.clientWidth || 320;
+      const groupedList = [];
+      let html = '';
+
+      for (const [barTime, evs] of buckets.entries()) {
+        const x = chart.timeScale().timeToCoordinate(barTime);
+        if (x == null || x < 8 || x > layerW - 8) continue;
+        const gIdx = groupedList.length;
+        groupedList.push(evs);
+        html += `
+          <button type="button" class="tv-flag-pin" data-flag-grp="${gIdx}" style="left:${x.toFixed(1)}px;" title="${evs[0].title}">
+            <span class="tv-flag-circle">🇺🇸</span>
+            <span class="tv-flag-count">${evs.length}</span>
+          </button>
+        `;
+      }
+
+      layer.innerHTML = html;
+      layer.querySelectorAll('[data-flag-grp]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const grp = groupedList[Number(btn.dataset.flagGrp)];
+          if (grp) openTvNewsCard(grp, grp[0].time);
+        };
+      });
     }
-    return workerInstance;
-  }
 
-  function runWorker(payload) {
-    const w = getThreeNewsWorker();
-    if (!w) return Promise.resolve(null);
-    return new Promise((resolve) => {
-      const reqId = ++reqSeq;
-      pendingReqs.set(reqId, resolve);
-      w.postMessage({ reqId, payload });
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      renderBottomChartFlagPins();
     });
-  }
 
-  function ensureThreeNewsUI() {
-    const ddEl = document.getElementById('statDD');
-    const card = ddEl ? ddEl.closest('.card') : null;
-    if (!card) return null;
+    function renderReplayState(fullSeriesReset = true) {
+      if (!allCandles.length) return;
+      const visible = allCandles.slice(0, currentIndex + 1);
+      const currentCandle = visible[visible.length - 1];
+      if (fullSeriesReset) {
+        candleSeries.setData(visible);
+      }
 
-    let box = document.getElementById('threeNewsOnlyContainer');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'threeNewsOnlyContainer';
-      box.className = 'three-news-lab-box';
-      box.innerHTML = `
-        <div class="three-news-header-bar">
-          <span class="three-news-header-title">📰 PERFORMA 3 BERITA UTAMA (UNTUNG / RUGI)</span>
-          <button type="button" class="zl-mini-btn" id="threeNewsRefreshBtn">↻ Segarkan</button>
-        </div>
-        <div id="threeNewsContent"></div>
-        <div class="zl-footer-bar">
-          <span id="threeNewsMeta">⚡ IndexedDB + Worker Ready</span>
-          <span>NFP • CPI • FOMC</span>
-        </div>
-      `;
-      card.appendChild(box);
-      document.getElementById('threeNewsRefreshBtn').onclick = () => refreshThreeNewsPanel();
-    }
-    return box;
-  }
+      const candleEndLimit = currentCandle.time + 14400;
+      const revealedEvents = allEvents.filter((e) => e.time <= currentCandle.time);
+      const markers = revealedEvents.slice(-30).map((e) => {
+        const bIdx = findCandleIndexForEvent(visible, e.time);
+        const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
+        return {
+          time: snapTime,
+          position: 'aboveBar',
+          color: '#f59e0b',
+          shape: 'arrowDown',
+          text: e.actual && e.actual !== '-' ? `${e.category} (${e.actual})` : e.category
+        };
+      });
+      candleSeries.setMarkers(markers);
 
-  async function refreshThreeNewsPanel() {
-    ensureThreeNewsUI();
-    const contentEl = document.getElementById('threeNewsContent');
-    const metaEl = document.getElementById('threeNewsMeta');
-    if (!contentEl) return;
+      if (!isLiveMode) {
+        document.getElementById('simClock').textContent = formatWib(currentCandle.time);
+        document.getElementById('dataSourceBadge').textContent = getMarketSessionWib(currentCandle.time);
+        document.getElementById('simPrice').textContent = `XAUUSD: ${currentCandle.close.toFixed(2)}`;
+      }
 
-    const trades = getActiveSessionTrades();
-    enforceJournalDOM(trades);
+      const justReleased = revealedEvents.filter((e) => currentCandle.time - e.time >= 0 && currentCandle.time - e.time <= 14400);
+      const upcomingInBar = allEvents.filter((e) => e.time > currentCandle.time && e.time < candleEndLimit);
+      const alertBox = document.getElementById('newsAlertBox');
 
-    const events = await resolveVerifiedMacroEvents(trades);
-    const res = await runWorker({ trades, events });
-    if (!res) return;
+      if (justReleased.length) {
+        const ev = justReleased[justReleased.length - 1];
+        alertBox.style.display = 'block';
+        alertBox.style.borderColor = 'rgba(245, 158, 11, 0.55)';
+        alertBox.innerHTML = `📰 <strong>RILIS ${formatWib(ev.time)}: [${ev.category}] ${ev.title}</strong> • Act: <strong>${ev.actual}</strong> | Fc: ${ev.forecast} | Prev: ${ev.previous}`;
+      } else if (upcomingInBar.length) {
+        const ev = upcomingInBar[0];
+        alertBox.style.display = 'block';
+        alertBox.style.borderColor = 'rgba(56, 189, 248, 0.55)';
+        alertBox.innerHTML = `⏳ <strong>BELUM RILIS (Jadwal ${formatWib(ev.time)}):</strong> [${ev.category}] ${ev.title} • Consensus: <strong>${ev.forecast}</strong> | Previous: <strong>${ev.previous}</strong>`;
+      } else {
+        alertBox.style.display = 'none';
+      }
 
-    if (metaEl) {
-      metaEl.textContent = `⚡ ${res.indexedCoreEventsCount} Jadwal 3-News (2007-2026) • ${res.elapsedMs.toFixed(1)}ms`;
-    }
-
-    if (!trades.length) {
-      contentEl.innerHTML = `
-        <div style="font-size:11px;color:#94a3b8;background:rgba(6,10,18,0.75);padding:10px;border-radius:8px;border:1px dashed rgba(148,163,184,0.25);">
-          Belum ada transaksi selesai pada sesi ini. Lakukan backtest pada rilis <strong>NFP</strong>, <strong>CPI</strong>, atau <strong>Suku Bunga (FOMC)</strong> untuk melihat mana yang paling sering untung dan rugi.
-        </div>
-      `;
-      return;
+      updateHudAndPositions(currentCandle);
+      renderBottomChartFlagPins();
     }
 
-    const best = res.mostProfitable;
-    const worst = res.mostLoss;
+    function updateHudAndPositions(currentCandle) {
+      document.getElementById('barCounter').textContent = `${currentIndex + 1} / ${allCandles.length}`;
 
-    const verdictHtml = `
-      <div class="fn-verdict-grid">
-        <div class="fn-verdict-card" style="border-color:rgba(34,197,94,0.35);">
-          <small>🏆 PALING SERING UNTUNG</small>
-          <strong style="color:#34d399;">${best ? `${best.key} (${best.winRate.toFixed(0)}% WR)` : 'Belum Ada Data'}</strong>
-          <span>${best ? `${best.wins}x Untung / ${best.losses}x Rugi (${best.netPnl >= 0 ? '+' : ''}$${best.netPnl.toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
-        </div>
-        <div class="fn-verdict-card" style="border-color:rgba(239,68,68,0.35);">
-          <small>💀 PALING SERING RUGI</small>
-          <strong style="color:#f87171;">${worst ? `${worst.key} (${worst.lossRate.toFixed(0)}% Loss)` : 'Belum Ada Data'}</strong>
-          <span>${worst ? `${worst.losses}x Rugi / ${worst.wins}x Untung (${worst.netPnl >= 0 ? '+' : ''}$${worst.netPnl.toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
-        </div>
-      </div>
-    `;
+      const buyPx = isLiveMode && latestQuote.ask ? latestQuote.ask : currentCandle.close;
+      const sellPx = isLiveMode && latestQuote.bid ? latestQuote.bid : currentCandle.close;
+      document.getElementById('buyPriceTag').textContent = `${buyPx.toFixed(2)}`;
+      document.getElementById('sellPriceTag').textContent = `${sellPx.toFixed(2)}`;
 
-    const cardsHtml = res.list.map((n) => {
-      const hasData = n.total > 0;
-      const winPct = hasData ? n.winRate : 0;
-      const lossPct = hasData ? n.lossRate : 0;
-      const netColor = n.netPnl > 0 ? '#34d399' : (n.netPnl < 0 ? '#f87171' : '#94a3b8');
-      const badgeBg = n.netPnl > 0 ? 'rgba(34,197,94,0.18)' : (n.netPnl < 0 ? 'rgba(239,68,68,0.18)' : 'rgba(148,163,184,0.15)');
+      let floatingUsd = 0;
+      const openListEl = document.getElementById('openPositionsList');
+      if (!openPositions.length) {
+        openListEl.innerHTML = '<div style="font-size:11.5px;color:var(--muted);padding:8px 0;">Belum ada posisi aktif.</div>';
+      } else {
+        openListEl.innerHTML = openPositions.map((pos) => {
+          const exitRef = pos.side === 'BUY' ? sellPx : buyPx;
+          const diff = pos.side === 'BUY' ? (exitRef - pos.entryPrice) : (pos.entryPrice - exitRef);
+          const pips = Number((diff / PIP_SIZE).toFixed(1));
+          const usd = Number((pips * PIP_VALUE_PER_LOT * pos.lot).toFixed(2));
+          floatingUsd += usd;
+          const color = usd >= 0 ? 'var(--green)' : 'var(--red)';
+          return `
+            <div class="pos-item mono">
+              <div>
+                <strong class="${pos.side === 'BUY' ? 'badge-buy' : 'badge-sell'}">${pos.side} ${pos.lot}</strong>
+                <span>@ ${pos.entryPrice.toFixed(2)}</span>
+                <div style="font-size:10px;color:var(--muted);">SL: ${pos.slPrice.toFixed(2)} | TP: ${pos.tpPrice.toFixed(2)}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <strong style="color:${color};">${pips >= 0 ? '+' : ''}${pips}p (${usd >= 0 ? '+$' : '-$'}${Math.abs(usd).toFixed(2)})</strong>
+                <button class="btn" data-close-id="${pos.id}" style="padding:4px 8px;font-size:10.5px;">Tutup</button>
+              </div>
+            </div>
+          `;
+        }).join('');
 
-      const buyWr = n.buyTotal > 0 ? `${((n.buyWins / n.buyTotal) * 100).toFixed(0)}% (${n.buyWins}/${n.buyTotal})` : '-';
-      const sellWr = n.sellTotal > 0 ? `${((n.sellWins / n.sellTotal) * 100).toFixed(0)}% (${n.sellWins}/${n.sellTotal})` : '-';
-      const macroAlignTxt = (n.alignedTotal + n.counterTotal) > 0
-        ? `Searah Makro: ${n.alignedTotal ? ((n.alignedWins / n.alignedTotal) * 100).toFixed(0) + '%' : '-'} | Melawan: ${n.counterTotal ? ((n.counterWins / n.counterTotal) * 100).toFixed(0) + '%' : '-'}`
-        : `Max Loss Beruntun: ${n.maxLossStreak}x`;
+        openListEl.querySelectorAll('[data-close-id]').forEach((btn) => {
+          btn.onclick = () => {
+            const id = Number(btn.dataset.closeId);
+            const pos = openPositions.find((p) => p.id === id);
+            if (pos) {
+              pushStateSnapshot();
+              const closePx = pos.side === 'BUY' ? sellPx : buyPx;
+              closePosition(pos, closePx, isLiveMode ? Math.floor(Date.now() / 1000) : currentCandle.time, 'MANUAL', true, true);
+              updateHudAndPositions(currentCandle);
+            }
+          };
+        });
+      }
 
-      return `
-        <div class="fn-news-card">
-          <div class="fn-news-header">
-            <span class="fn-news-title">${n.label} <span style="color:#94a3b8;font-weight:500;">(${n.total}x)</span></span>
-            <span class="fn-news-badge" style="background:${badgeBg};color:${netColor};">
-              ${n.netPnl >= 0 ? '+' : ''}$${n.netPnl.toFixed(2)}
-            </span>
-          </div>
-          <div class="fn-dual-bar">
-            <div class="fn-bar-win" style="width:${winPct}%;"></div>
-            <div class="fn-bar-loss" style="width:${lossPct}%;"></div>
-          </div>
-          <div class="fn-news-stats">
-            <div><span style="color:#34d399;">UNTUNG:</span> ${n.wins}x (${winPct.toFixed(0)}%)</div>
-            <div><span style="color:#f87171;">RUGI:</span> ${n.losses}x (${lossPct.toFixed(0)}%)</div>
-            <div>PF: <strong>${n.pf.toFixed(2)}</strong></div>
-          </div>
-          <div class="fn-news-sub">
-            <span>BUY WR: <strong>${buyWr}</strong> | SELL WR: <strong>${sellWr}</strong></span>
-            <span>${macroAlignTxt}</span>
-          </div>
-        </div>
-      `;
-    }).join('');
+      const equity = Number((balance + floatingUsd).toFixed(2));
+      if (equity > peakEquity) peakEquity = equity;
+      const ddPct = peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0;
+      if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
 
-    const footnoteHtml = res.nonCoreCount > 0
-      ? `<div style="font-size:10px;color:#64748b;margin-top:4px;">Catatan: ${res.nonCoreCount} transaksi berada di luar jadwal rilis NFP, CPI, maupun FOMC.</div>`
-      : '';
+      document.getElementById('acctBalance').textContent = `$${balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+      document.getElementById('acctEquity').textContent = `$${equity.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+      const floatEl = document.getElementById('acctFloat');
+      floatEl.textContent = `${floatingUsd >= 0 ? '+$' : '-$'}${Math.abs(floatingUsd).toFixed(2)}`;
+      floatEl.style.color = floatingUsd >= 0 ? 'var(--green)' : 'var(--red)';
+      document.getElementById('openCount').textContent = String(openPositions.length);
 
-    contentEl.innerHTML = verdictHtml + cardsHtml + footnoteHtml;
-  }
+      updateAnalytics();
+    }
 
-  if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
-    const prevSync = window.__SYNC_ISOLATED_ANALYTICS__;
-    window.__SYNC_ISOLATED_ANALYTICS__ = function () {
-      const out = prevSync.apply(this, arguments);
-      enforceJournalDOM();
-      refreshThreeNewsPanel();
-      return out;
+    function updateAnalytics() {
+      const total = closedTrades.length;
+      const wins = closedTrades.filter((t) => t.pnl > 0);
+      const losses = closedTrades.filter((t) => t.pnl < 0);
+      const winRate = total ? (wins.length / total) * 100 : 0;
+      const netPips = closedTrades.reduce((acc, t) => acc + t.pips, 0);
+      const grossProfit = wins.reduce((acc, t) => acc + t.pnl, 0);
+      const grossLoss = Math.abs(losses.reduce((acc, t) => acc + t.pnl, 0));
+      const pf = grossLoss > 0 ? (grossProfit / grossLoss) : (grossProfit > 0 ? 99.9 : 0);
+      const avgHold = total ? (closedTrades.reduce((acc, t) => acc + t.barsHeld, 0) / total) : 0;
+
+      document.getElementById('statWinRate').textContent = `${winRate.toFixed(1)}%`;
+      const pipsEl = document.getElementById('statNetPips');
+      pipsEl.textContent = `${netPips >= 0 ? '+' : ''}${netPips.toFixed(1)}`;
+      pipsEl.style.color = netPips >= 0 ? 'var(--green)' : 'var(--red)';
+      document.getElementById('statPF').textContent = pf.toFixed(2);
+      document.getElementById('statDD').textContent = `${maxDrawdownPct.toFixed(2)}%`;
+      document.getElementById('statTrades').textContent = String(total);
+      document.getElementById('statHold').textContent = `${avgHold.toFixed(1)} bar`;
+
+      const tbody = document.getElementById('closedTradesBody');
+      if (!total) {
+        tbody.innerHTML = '<tr><td colspan="9" style="color:var(--muted);text-align:center;">Belum ada transaksi selesai.</td></tr>';
+      } else {
+        tbody.innerHTML = closedTrades.map((t) => `
+          <tr>
+            <td>#${t.id}</td>
+            <td class="${t.side === 'BUY' ? 'badge-buy' : 'badge-sell'}">${t.side}</td>
+            <td>${t.lot}</td>
+            <td>${formatWib(t.entryTime)}</td>
+            <td>${t.entryPrice.toFixed(2)}</td>
+            <td>${t.exitPrice.toFixed(2)}</td>
+            <td>${t.reason}</td>
+            <td style="color:${t.pips >= 0 ? 'var(--green)' : 'var(--red)'};">${t.pips >= 0 ? '+' : ''}${t.pips}</td>
+            <td style="color:${t.pnl >= 0 ? 'var(--green)' : 'var(--red)'};">${t.pnl >= 0 ? '+$' : '-$'}${Math.abs(t.pnl).toFixed(2)}</td>
+          </tr>
+        `).join('');
+      }
+
+      drawEquityCurve();
+    }
+
+    function drawEquityCurve() {
+      const canvas = document.getElementById('equityCanvas');
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const cssW = canvas.clientWidth || 340;
+      const cssH = canvas.clientHeight || 135;
+      if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
+        canvas.width = Math.floor(cssW * dpr);
+        canvas.height = Math.floor(cssH * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#0b1120';
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      if (equityHistory.length < 2) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px monospace';
+        ctx.fillText('Kurva ekuitas tampil setelah transaksi ditutup', 14, cssH / 2);
+        ctx.restore();
+        return;
+      }
+
+      const minVal = Math.min(...equityHistory) * 0.998;
+      const maxVal = Math.max(...equityHistory) * 1.002;
+      const span = Math.max(1, maxVal - minVal);
+      const isUp = balance >= INITIAL_BALANCE;
+
+      ctx.strokeStyle = isUp ? '#10b981' : '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      equityHistory.forEach((val, idx) => {
+        const x = 12 + (idx / (equityHistory.length - 1)) * (cssW - 24);
+        const y = cssH - 14 - ((val - minVal) / span) * (cssH - 28);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    async function saveReplayToNeon() {
+      const btn = document.getElementById('saveNeonBtn');
+      btn.disabled = true;
+      btn.textContent = '...';
+      try {
+        const totalTrades = closedTrades.length;
+        const wins = closedTrades.filter((t) => t.pnl > 0).length;
+        const winRate = totalTrades ? Number(((wins / totalTrades) * 100).toFixed(2)) : 0;
+        const netPips = Number(closedTrades.reduce((a, t) => a + t.pips, 0).toFixed(1));
+        const period = `${appliedStartIso} s/d ${appliedEndIso}`;
+
+        const res = await fetch('/api/db-journal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: `${isLiveMode ? 'Live' : 'Replay'} XAUUSD H4 • ${period}`,
+            dateRange: period,
+            totalTrades,
+            winRate,
+            netPips,
+            notes: `Max DD: ${maxDrawdownPct.toFixed(2)}% | Akhir Balance: $${balance.toFixed(2)}`,
+            payload: { mode: isLiveMode ? 'live-realtime' : 'market-replay', closedTrades: closedTrades.slice(0, 50) }
+          })
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || 'Gagal menyimpan');
+        const link = `${window.location.origin}/xau-strategy.html?share=${json.item.id}`;
+        navigator.clipboard?.writeText(link).catch(() => {});
+        showToast(`Tersimpan ke Neon (#${json.item.id}) & tautan disalin!`);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '☁️ Neon';
+      }
+    }
+
+    function takeReplaySnapshot() {
+      const c = chartEl.querySelector('canvas');
+      if (!c) return;
+      const link = document.createElement('a');
+      link.download = `XAUUSD-${isLiveMode ? 'Live' : 'Replay'}-${Date.now()}.png`;
+      link.href = c.toDataURL('image/png');
+      link.click();
+      showToast('Snapshot PNG diunduh!');
+    }
+
+    document.querySelectorAll('[data-lot]').forEach((chip) => {
+      chip.onclick = () => {
+        document.querySelectorAll('[data-lot]').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        document.getElementById('lotInput').value = chip.dataset.lot;
+      };
+    });
+
+    document.querySelectorAll('[data-rr]').forEach((chip) => {
+      chip.onclick = () => {
+        document.querySelectorAll('[data-rr]').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        const [sl, tp] = chip.dataset.rr.split(',');
+        document.getElementById('slPipsInput').value = sl;
+        document.getElementById('tpPipsInput').value = tp;
+      };
+    });
+
+    document.getElementById('risk1PctChip').onclick = () => {
+      const slPips = Math.max(10, Number(document.getElementById('slPipsInput').value || 200));
+      const riskUsd = balance * 0.01;
+      const calcLot = Math.max(0.01, Number((riskUsd / (slPips * PIP_VALUE_PER_LOT)).toFixed(2)));
+      document.getElementById('lotInput').value = calcLot;
+      showToast(`Auto 1% Risk ($${riskUsd.toFixed(0)}): ${calcLot} lot`);
     };
+
+    document.getElementById('beAllBtn').onclick = () => {
+      const cur = allCandles[currentIndex];
+      if (!cur || !openPositions.length) return;
+      let moved = 0;
+      openPositions.forEach((pos) => {
+        const inProfit = pos.side === 'BUY' ? cur.close > pos.entryPrice : cur.close < pos.entryPrice;
+        if (inProfit && pos.slPrice !== pos.entryPrice) {
+          clearPriceLines(pos);
+          pos.slPrice = pos.entryPrice;
+          attachPriceLines(pos);
+          moved++;
+        }
+      });
+      updateHudAndPositions(cur);
+      showToast(moved ? `${moved} posisi digeser ke Breakeven!` : 'Belum ada posisi profit untuk BE.', !moved);
+    };
+
+    document.getElementById('closeAllBtn').onclick = () => {
+      const cur = allCandles[currentIndex];
+      if (!cur || !openPositions.length) return;
+      pushStateSnapshot();
+      const t = isLiveMode ? Math.floor(Date.now() / 1000) : cur.time;
+      [...openPositions].forEach((pos) => closePosition(pos, cur.close, t, 'CLOSE ALL', true, false));
+      persistJournalNow(true);
+      updateHudAndPositions(cur);
+      showToast('Semua posisi ditutup & disimpan permanen.');
+    };
+
+    document.getElementById('clearJournalBtn').onclick = () => {
+      if (!closedTrades.length) return;
+      if (!confirm('Hapus seluruh riwayat jurnal transaksi tertutup dan kembalikan Balance ke $10,000?')) return;
+      closedTrades = [];
+      balance = INITIAL_BALANCE;
+      peakEquity = INITIAL_BALANCE;
+      maxDrawdownPct = 0;
+      equityHistory = [INITIAL_BALANCE];
+      nextOrderId = 1;
+      localStorage.removeItem(STORAGE_KEY);
+      const cur = allCandles[currentIndex];
+      if (cur) updateHudAndPositions(cur);
+      document.getElementById('persistStatusBadge').textContent = '💾 Tersimpan (0 Trade)';
+      showToast('Jurnal transaksi dibersihkan.');
+    };
+
+    document.getElementById('eventJumpSelect').onchange = (e) => {
+      if (e.target.value !== '') jumpToEventIndex(Number(e.target.value));
+    };
+    document.getElementById('nextNewsBtn').onclick = jumpToNextNewsEvent;
+    document.getElementById('liveModeBtn').onclick = toggleLiveMode;
+    document.getElementById('resetPosBtn').onclick = resetOpenPositionsOnly;
+    document.getElementById('stepNextBtn').onclick = stepForward;
+    document.getElementById('stepBackBtn').onclick = stepBackward;
+    document.getElementById('playPauseBtn').onclick = togglePlay;
+    document.getElementById('speedSelect').onchange = () => {
+      if (playTimer) { stopPlayback(); togglePlay(); }
+    };
+    document.getElementById('buyMarketBtn').onclick = () => openMarketOrder('BUY');
+    document.getElementById('sellMarketBtn').onclick = () => openMarketOrder('SELL');
+    document.getElementById('saveNeonBtn').onclick = saveReplayToNeon;
+    document.getElementById('snapReplayBtn').onclick = takeReplaySnapshot;
+
+    initCalendarSelects();
+    loadMarketData();
+  
+
+// === ISOLATED EQUITY & DRAWDOWN RECALCULATOR ===
+window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) {
+  const initBal = Number(initBalOverride ?? (typeof initialBalance !== 'undefined' ? initialBalance : (typeof startBalance !== 'undefined' ? startBalance : 10000))) || 10000;
+  const trades = Array.isArray(tradesOverride)
+    ? tradesOverride
+    : ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
+      : ((typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) ? tradeHistory : []));
+
+  if (typeof peakBalance !== 'undefined') peakBalance = initBal;
+  if (typeof peakEquity !== 'undefined') peakEquity = initBal;
+  if (typeof maxBalance !== 'undefined') maxBalance = initBal;
+  if (typeof maxEquity !== 'undefined') maxEquity = initBal;
+  if (typeof maxDrawdown !== 'undefined') maxDrawdown = 0;
+
+  const rebuiltPoints = [{ equity: initBal, balance: initBal, tradeIndex: 0 }];
+  let runBal = initBal;
+  let peak = initBal;
+  let maxDdPct = 0;
+
+  for (let i = 0; i < trades.length; i++) {
+    const pnl = Number(trades[i].pnl ?? trades[i].profit ?? 0) || 0;
+    runBal += pnl;
+    if (runBal > peak) peak = runBal;
+    const dd = peak > 0 ? ((peak - runBal) / peak) * 100 : 0;
+    if (dd > maxDdPct) maxDdPct = dd;
+    rebuiltPoints.push({ equity: runBal, balance: runBal, tradeIndex: i + 1 });
   }
 
-  function bootEngines() {
-    enforceJournalDOM();
-    refreshThreeNewsPanel();
-    setTimeout(() => enforceJournalDOM(), 800);
-    setTimeout(() => refreshThreeNewsPanel(), 1500);
+  if (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory)) {
+    equityHistory.length = 0;
+    rebuiltPoints.forEach((pt) => equityHistory.push(pt));
+  }
+  if (typeof equityCurve !== 'undefined' && Array.isArray(equityCurve)) {
+    equityCurve.length = 0;
+    rebuiltPoints.forEach((pt) => equityCurve.push(pt));
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => setTimeout(bootEngines, 350));
-  } else {
-    setTimeout(bootEngines, 350);
+  // Bersihkan seluruh key localStorage non-sesi yang menyimpan sisa kurva/drawdown lama
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && !k.startsWith('xau_replay_isolated_') && !k.startsWith('xau_replay_active_') && !k.startsWith('xau_replay_device_')) {
+        keys.push(k);
+      }
+    }
+    keys.forEach((k) => {
+      const raw = localStorage.getItem(k);
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          let dirty = false;
+          if ('equityHistory' in parsed) { parsed.equityHistory = rebuiltPoints; dirty = true; }
+          if ('equityCurve' in parsed) { parsed.equityCurve = rebuiltPoints; dirty = true; }
+          if ('balanceHistory' in parsed) { parsed.balanceHistory = rebuiltPoints; dirty = true; }
+          if ('peakBalance' in parsed) { parsed.peakBalance = peak; dirty = true; }
+          if ('peakEquity' in parsed) { parsed.peakEquity = peak; dirty = true; }
+          if ('maxDrawdown' in parsed) { parsed.maxDrawdown = maxDdPct; dirty = true; }
+          if (dirty) localStorage.setItem(k, JSON.stringify(parsed));
+        }
+      } catch (_) {}
+    });
+  } catch (_) {}
+
+  // Perbarui langsung #statDD (MAX DRAWDOWN)
+  const ddEl = document.getElementById('statDD');
+  const targetDdText = `${maxDdPct.toFixed(2)}%`;
+  if (ddEl) {
+    if (ddEl.textContent.trim() !== targetDdText) {
+      ddEl.textContent = targetDdText;
+    }
+    ddEl.style.color = maxDdPct > 0 ? 'var(--red, #f87171)' : 'var(--text, #e2e8f0)';
   }
-})();
+
+  // Gambar ulang grafik kurva ekuitas (<svg> / <canvas>) di dalam .card milik #statDD
+  const analyticsCard = ddEl ? ddEl.closest('.card') : null;
+  if (analyticsCard) {
+    const svgEl = analyticsCard.querySelector('svg');
+    if (svgEl) {
+      const w = Number(svgEl.getAttribute('width')) || svgEl.clientWidth || 320;
+      const h = Number(svgEl.getAttribute('height')) || svgEl.clientHeight || 110;
+      const padX = 10;
+      const padY = 16;
+
+      if (trades.length === 0) {
+        const midY = (h / 2).toFixed(1);
+        svgEl.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        svgEl.innerHTML = `
+          <line x1="${padX}" y1="${midY}" x2="${w - padX}" y2="${midY}"
+                stroke="#475569" stroke-width="2" stroke-dasharray="4 4" />
+          <circle cx="${padX}" cy="${midY}" r="3.5" fill="#94a3b8" />
+        `;
+      } else {
+        const vals = rebuiltPoints.map((p) => p.equity);
+        const minV = Math.min(...vals);
+        const maxV = Math.max(...vals);
+        const span = Math.max(maxV - minV, 1);
+        const stepX = (w - padX * 2) / Math.max(vals.length - 1, 1);
+        const pts = vals.map((v, idx) => {
+          const x = (padX + idx * stepX).toFixed(1);
+          const y = (h - padY - ((v - minV) / span) * (h - padY * 2)).toFixed(1);
+          return `${x},${y}`;
+        }).join(' ');
+        const strokeColor = runBal >= initBal ? '#22c55e' : '#ef4444';
+        svgEl.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        svgEl.innerHTML = `
+          <polyline fill="none" stroke="${strokeColor}" stroke-width="2.2"
+                    stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+        `;
+      }
+    }
+
+    const canvasEl = analyticsCard.querySelector('canvas');
+    if (canvasEl) {
+      const ctx = canvasEl.getContext('2d');
+      if (ctx) {
+        const cw = canvasEl.width || canvasEl.clientWidth || 320;
+        const ch = canvasEl.height || canvasEl.clientHeight || 110;
+        ctx.clearRect(0, 0, cw, ch);
+        if (trades.length === 0) {
+          ctx.save();
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(10, ch / 2);
+          ctx.lineTo(cw - 10, ch / 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          const vals = rebuiltPoints.map((p) => p.equity);
+          const minV = Math.min(...vals);
+          const maxV = Math.max(...vals);
+          const span = Math.max(maxV - minV, 1);
+          const padX = 10;
+          const padY = 14;
+          const stepX = (cw - padX * 2) / Math.max(vals.length - 1, 1);
+          ctx.save();
+          ctx.strokeStyle = runBal >= initBal ? '#22c55e' : '#ef4444';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          vals.forEach((v, idx) => {
+            const x = padX + idx * stepX;
+            const y = ch - padY - ((v - minV) / span) * (ch - padY * 2);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+  }
+};
+
+// === INTERNAL SESSION ISOLATION BRIDGE ===
+window.__XAU_SIM_BRIDGE__ = {
+  getState() {
+    const bal = (typeof balance !== 'undefined') ? Number(balance) : 10000;
+    const initBal = (typeof initialBalance !== 'undefined') ? Number(initialBalance) : 10000;
+    const trades = ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades) && closedTrades.length ? closedTrades : null) || (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory) && equityHistory.length ? equityHistory : null) || (typeof stateHistoryStack !== 'undefined' && Array.isArray(stateHistoryStack) && stateHistoryStack.length ? stateHistoryStack : null) || []);
+    const pos = (typeof openPositions !== 'undefined' && Array.isArray(openPositions)) ? openPositions : [];
+    const idx = (typeof currentIndex !== 'undefined') ? Number(currentIndex) : 0;
+    const startEl = document.getElementById('startDate');
+    const endEl = document.getElementById('endDate');
+    return {
+      balance: bal,
+      initialBalance: initBal,
+      closedTrades: JSON.parse(JSON.stringify(trades)),
+      openPositions: JSON.parse(JSON.stringify(pos)),
+      currentIndex: idx,
+      appliedStartIso: startEl ? startEl.value : '',
+      appliedEndIso: endEl ? endEl.value : ''
+    };
+  },
+  getCandlesAndEvents() {
+    const candles = (typeof allCandles !== 'undefined' && Array.isArray(allCandles)) ? allCandles : [];
+    const events = (typeof allEvents !== 'undefined' && Array.isArray(allEvents) && allEvents.length ? allEvents : null) || (typeof combinedEvents !== 'undefined' && Array.isArray(combinedEvents) && combinedEvents.length ? combinedEvents : null) || (typeof rawArchiveEvents !== 'undefined' && Array.isArray(rawArchiveEvents) && rawArchiveEvents.length ? rawArchiveEvents : null) || (typeof revealedEvents !== 'undefined' && Array.isArray(revealedEvents) && revealedEvents.length ? revealedEvents : null) || [];
+    return { candles, events };
+  },
+  applyState(ses, shouldReloadRange) {
+    if (!ses || typeof ses !== 'object') return;
+    window.__IS_APPLYING_SESSION__ = true;
+    try {
+      const initBal = Number(ses.initialBalance) || 10000;
+      const targetTrades = Array.isArray(ses.closedTrades) ? JSON.parse(JSON.stringify(ses.closedTrades)) : [];
+      const netPnl = targetTrades.reduce((acc, t) => acc + (Number(t.pnl ?? t.profit ?? 0) || 0), 0);
+      const exactBal = targetTrades.length ? (initBal + netPnl) : (Number(ses.balance) || initBal);
+
+      if (typeof initialBalance !== 'undefined') initialBalance = initBal;
+      if (typeof balance !== 'undefined') balance = exactBal;
+
+      if (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) { closedTrades.length = 0; targetTrades.forEach((t) => closedTrades.push(t)); }
+    if (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory)) { equityHistory.length = 0; targetTrades.forEach((t) => equityHistory.push(t)); }
+    if (typeof stateHistoryStack !== 'undefined' && Array.isArray(stateHistoryStack)) { stateHistoryStack.length = 0; targetTrades.forEach((t) => stateHistoryStack.push(t)); }
+
+      if (typeof openPositions !== 'undefined' && Array.isArray(openPositions)) {
+        openPositions.length = 0;
+        if (Array.isArray(ses.openPositions)) {
+          ses.openPositions.forEach((p) => openPositions.push(p));
+        }
+      }
+
+      // Bersihkan juga seluruh key localStorage jurnal lama agar tidak menyuntikkan baris sesi lain
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && /journal|closed.?trade|trade.?history/i.test(k) && k !== 'xau_replay_isolated_sessions_v1') {
+            localStorage.setItem(k, JSON.stringify(targetTrades));
+          }
+        }
+      } catch (_) {}
+
+      const startEl = document.getElementById('startDate');
+      const endEl = document.getElementById('endDate');
+      if (startEl && ses.appliedStartIso) startEl.value = ses.appliedStartIso;
+      if (endEl && ses.appliedEndIso) endEl.value = ses.appliedEndIso;
+
+      if (shouldReloadRange && typeof applySelectedDateRange === 'function') {
+        try { applySelectedDateRange(false); } catch (_) {}
+      }
+      if (typeof currentIndex !== 'undefined' && Number.isFinite(Number(ses.currentIndex)) && Number(ses.currentIndex) > 0) {
+        currentIndex = Number(ses.currentIndex);
+      }
+
+      if (typeof hydratePersistentJournal === 'function') { try { hydratePersistentJournal(); } catch (_) {} }
+    if (typeof persistJournalNow === 'function') { try { persistJournalNow(); } catch (_) {} }
+    if (typeof syncJournalToNeonSilent === 'function') { try { syncJournalToNeonSilent(); } catch (_) {} }
+      if (typeof renderReplayState === 'function') {
+        try { renderReplayState(); } catch (_) {}
+      }
+      if (typeof window.__ENFORCE_JOURNAL_DOM__ === 'function') {
+        try { window.__ENFORCE_JOURNAL_DOM__(targetTrades); } catch (_) {}
+      }
+      if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
+        try { window.__SYNC_ISOLATED_ANALYTICS__(initBal, targetTrades); } catch (_) {}
+      }
+    } finally {
+      setTimeout(() => { window.__IS_APPLYING_SESSION__ = false; }, 450);
+    }
+  }
+};
