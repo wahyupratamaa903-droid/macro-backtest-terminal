@@ -782,7 +782,7 @@
       .filter((c) => Number.isFinite(c.time) && Number.isFinite(c.open))
       .sort((a, b) => a.time - b.time);
 
-    const rawTrades = Array.isArray(data.trades) ? data.trades : [];
+    const rawTrades = (Array.isArray(data.trades) ? data.trades : []).filter((t) => Number(t.entryPrice || 0) > 0 && Number(t.entryCandleTimeSec || t.entryTime || 0) > 0);
     let runningBalance = initialBalance;
     let peakBalance = initialBalance;
     let maxDdUsd = 0;

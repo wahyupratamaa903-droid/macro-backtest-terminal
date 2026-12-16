@@ -1,5 +1,4 @@
 import { applyAutoBreakEvenToSimulation } from './_lib/strategy-engine.js';
-
 import { XAU_H4_2010_2019 } from './_lib/xau-archive-2010-2019.js';
 
 function __parseOhlcSec(val, fallback) {
@@ -303,6 +302,20 @@ function simulateTwoStepPullbackTrade(event, candles, { tpPips, slPips, pipSize,
 }
 
 export default async function handler(req, res) {
+  if (res && typeof res.json === 'function' && !res.__autoBeHooked) {
+    const __prevJson = res.json.bind(res);
+    res.__autoBeHooked = true;
+    res.json = (payload) => {
+      const q = (req && req.query) ? req.query : {};
+      const autoBeFlag = q.autoBe !== '0' && q.autoBe !== 'false';
+      const enriched = applyAutoBreakEvenToSimulation(payload, null, {
+        autoBe: autoBeFlag,
+        slPips: Number(q.slPips || 200),
+        tpPips: Number(q.tpPips || 400)
+      });
+      return __prevJson(enriched);
+    };
+  }
   if (res && typeof res.json === 'function' && !res.__ohlc2010Wrapped) {
     const __origJson = res.json.bind(res);
     res.__ohlc2010Wrapped = true;

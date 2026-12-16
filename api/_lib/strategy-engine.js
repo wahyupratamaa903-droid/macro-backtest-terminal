@@ -177,30 +177,34 @@ export function applyMonthlyStrategyRules(sortedEvents, initialPrevTrend = 'BUY'
 
 
 // === AUTO BREAK-EVEN (1:1) & ENHANCED TELEMETRY ENGINE ===
+function __formatWibFromSec(sec) {
+  if (!sec || !Number.isFinite(Number(sec))) return '';
+  const d = new Date((Number(sec) + 7 * 3600) * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} WIB`;
+}
+
 export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options = {}) {
   if (!resultObj || typeof resultObj !== 'object') return resultObj;
+
   const autoBe = options.autoBe !== false && String(options.autoBe) !== '0' && String(options.autoBe) !== 'false';
-  const slPips = Math.max(1, Number(options.slPips || resultObj.slPips || 200));
-  const tpPips = Math.max(1, Number(options.tpPips || resultObj.tpPips || 400));
-  const pipSize = 0.1; // XAUUSD: 1 pip = $0.10
+  const slPipsDefault = Math.max(1, Number(options.slPips || resultObj.slPips || 200));
+  const tpPipsDefault = Math.max(1, Number(options.tpPips || resultObj.tpPips || 400));
+  const pipSize = 0.1;
 
   const candles = Array.isArray(candlesInput) && candlesInput.length > 0
     ? candlesInput
     : (Array.isArray(resultObj.chartCandles) ? resultObj.chartCandles : []);
 
-  const rawTrades = Array.isArray(resultObj.trades)
-    ? resultObj.trades
-    : (Array.isArray(resultObj.results) ? resultObj.results : []);
-
+  const rawTrades = Array.isArray(resultObj.trades) ? resultObj.trades : [];
   if (rawTrades.length === 0) return resultObj;
 
-  // Bangun index waktu candle H4 untuk pencarian cepat
   const candleTimes = candles.map((c) => Number(c.time));
-  const findStartIdx = (entryTimeSec) => {
+  const findCandleIdx = (targetSec) => {
     let lo = 0, hi = candleTimes.length - 1, ans = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (candleTimes[mid] >= entryTimeSec) {
+      if (candleTimes[mid] >= targetSec) {
         ans = mid;
         hi = mid - 1;
       } else {
@@ -214,34 +218,42 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
   let beCount = 0;
   let losses = 0;
   let netPips = 0;
+  let executedCount = 0;
 
-  const enhancedTrades = rawTrades.map((tr, idx) => {
+  const updatedTrades = rawTrades.map((tr) => {
     const item = Object.assign({}, tr);
-    const sideRaw = String(item.side || item.direction || item.signal || item.action || 'BUY').toUpperCase();
-    const isBuy = sideRaw.includes('BUY') || sideRaw.includes('LONG');
+    const statusStr = String(item.tradeStatus || item.status || '').toUpperCase();
+    const entryPrice = Number(item.entryPrice || 0);
+    const entrySec = Number(item.entryCandleTimeSec || item.entryTime || 0);
+
+    // Pertahankan sinyal yang tidak tereksekusi (expired / pantangan / no entry) apa adanya
+    if (entryPrice <= 0 || entrySec <= 0 || /EXPIRE|SKIP|PANTANG|NO_ENTRY|NONE/.test(statusStr)) {
+      return item;
+    }
+
+    executedCount++;
+    const biasStr = String(item.effectiveBias || item.side || item.rawGoldBias || 'BUY').toUpperCase();
+    const isBuy = biasStr.includes('BUY') || biasStr.includes('LONG') || biasStr.includes('BULL');
     const side = isBuy ? 'BUY' : 'SELL';
 
-    const entryPrice = Number(item.entryPrice ?? item.entry ?? item.openPrice ?? 0);
-    const entrySec = Number(item.entryTime ?? item.entryTimestamp ?? item.time ?? 0);
+    const origSl = Number(item.origSlPrice || item.slPrice || (isBuy ? entryPrice - slPipsDefault * pipSize : entryPrice + slPipsDefault * pipSize));
+    const tpPrice = Number(item.tpPrice || (isBuy ? entryPrice + tpPipsDefault * pipSize : entryPrice - tpPipsDefault * pipSize));
 
-    const riskDist = Number((slPips * pipSize).toFixed(2));
-    const rewardDist = Number((tpPips * pipSize).toFixed(2));
-
-    const origSl = Number((isBuy ? entryPrice - riskDist : entryPrice + riskDist).toFixed(2));
-    const tpPrice = Number((isBuy ? entryPrice + rewardDist : entryPrice - rewardDist).toFixed(2));
-    // Target 1:1 = jarak sama dengan SL awal dari titik entry
+    const riskDist = Math.max(pipSize, Math.abs(entryPrice - origSl));
+    const slPips = Math.round(riskDist / pipSize);
+    const tpPips = Math.round(Math.abs(tpPrice - entryPrice) / pipSize);
     const beTriggerPrice = Number((isBuy ? entryPrice + riskDist : entryPrice - riskDist).toFixed(2));
 
-    let outcome = String(item.outcome || item.result || item.status || '').toUpperCase();
-    let exitPrice = Number(item.exitPrice ?? item.closePrice ?? 0);
-    let exitTime = Number(item.exitTime ?? item.closeTime ?? entrySec);
+    let outcome = String(item.outcome || '').toUpperCase();
+    let exitSec = Number(item.exitCandleTimeSec || item.exitTime || entrySec);
+    let exitWIB = item.exitWIB || '';
+    let exitPrice = Number(item.exitPrice || 0);
     let beTriggered = false;
     let beTime = null;
     let currentSl = origSl;
-    let durationBars = Number(item.durationBars || 1);
+    let durationBars = 1;
 
-    const startIdx = (entryPrice > 0 && entrySec > 0) ? findStartIdx(entrySec) : -1;
-
+    const startIdx = findCandleIdx(entrySec);
     if (startIdx >= 0) {
       let resolved = false;
       for (let i = startIdx; i < candles.length; i++) {
@@ -261,18 +273,17 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
           if (hitOrigSl && !hitBeLevel) {
             outcome = 'LOSS';
             exitPrice = origSl;
-            exitTime = bTime;
+            exitSec = bTime;
             resolved = true;
             break;
           }
 
           if (hitOrigSl && hitBeLevel) {
-            // Dalam 1 candle H4 ekstrem: cek urutan gerak berdasarkan arah body candle
             const movedFavorFirst = isBuy ? (bClose >= bOpen) : (bClose <= bOpen);
             if (!movedFavorFirst) {
               outcome = 'LOSS';
               exitPrice = origSl;
-              exitTime = bTime;
+              exitSec = bTime;
               resolved = true;
               break;
             }
@@ -286,16 +297,15 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
             if (hitTpDirect) {
               outcome = 'WIN';
               exitPrice = tpPrice;
-              exitTime = bTime;
+              exitSec = bTime;
               resolved = true;
               break;
             }
-            // Jika pada candle yang sama setelah mencapai 1:1 candle berbalik menutup melewati Entry
             const reversedSameBar = isBuy ? (bClose <= entryPrice) : (bClose >= entryPrice);
             if (reversedSameBar && i > startIdx) {
               outcome = 'BE';
               exitPrice = entryPrice;
-              exitTime = bTime;
+              exitSec = bTime;
               resolved = true;
               break;
             }
@@ -305,39 +315,34 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
           if (hitTpDirect) {
             outcome = 'WIN';
             exitPrice = tpPrice;
-            exitTime = bTime;
+            exitSec = bTime;
             resolved = true;
             break;
           }
         } else {
-          // SL sudah berada di titik Entry (BE 1:1 aktif)
+          // Posisi sudah BE (SL berada di Entry)
           const hitBeExit = isBuy ? (bLow <= entryPrice) : (bHigh >= entryPrice);
           const hitTp = isBuy ? (bHigh >= tpPrice) : (bLow <= tpPrice);
 
           if (hitBeExit && hitTp) {
             const tpFirst = isBuy ? (bClose >= bOpen) : (bClose <= bOpen);
-            if (tpFirst) {
-              outcome = 'WIN';
-              exitPrice = tpPrice;
-            } else {
-              outcome = 'BE';
-              exitPrice = entryPrice;
-            }
-            exitTime = bTime;
+            outcome = tpFirst ? 'WIN' : 'BE';
+            exitPrice = tpFirst ? tpPrice : entryPrice;
+            exitSec = bTime;
             resolved = true;
             break;
           }
           if (hitBeExit) {
             outcome = 'BE';
             exitPrice = entryPrice;
-            exitTime = bTime;
+            exitSec = bTime;
             resolved = true;
             break;
           }
           if (hitTp) {
             outcome = 'WIN';
             exitPrice = tpPrice;
-            exitTime = bTime;
+            exitSec = bTime;
             resolved = true;
             break;
           }
@@ -347,19 +352,18 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
       if (!resolved && candles.length > 0) {
         const lastBar = candles[candles.length - 1];
         exitPrice = Number(lastBar.close);
-        exitTime = Number(lastBar.time);
-        const diffPips = Math.round(((isBuy ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / pipSize));
-        outcome = diffPips > 0 ? 'WIN' : (diffPips === 0 ? 'BE' : 'LOSS');
+        exitSec = Number(lastBar.time);
+        const diff = Math.round(((isBuy ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / pipSize));
+        outcome = diff > 0 ? 'WIN' : (diff === 0 ? 'BE' : 'LOSS');
       }
+      exitWIB = __formatWibFromSec(exitSec) || exitWIB;
     }
 
     let tradePips = 0;
-    if (outcome === 'WIN' || outcome === 'TP') {
-      outcome = 'WIN';
+    if (outcome === 'WIN') {
       tradePips = tpPips;
       wins++;
-    } else if (outcome === 'BE' || outcome === 'BREAK_EVEN') {
-      outcome = 'BE';
+    } else if (outcome === 'BE') {
       tradePips = 0;
       beCount++;
     } else {
@@ -370,43 +374,53 @@ export function applyAutoBreakEvenToSimulation(resultObj, candlesInput, options 
     netPips += tradePips;
 
     return Object.assign(item, {
-      no: idx + 1,
+      no: executedCount,
       side,
-      entryPrice,
+      indicator: item.code || 'MACRO',
+      newsTitle: item.event || item.code || 'Rilis Makro USD',
+      newsTime: Number(item.newsCandleTimeSec || entrySec),
       entryTime: entrySec,
+      exitTime: exitSec,
+      exitCandleTimeSec: exitSec,
+      exitWIB,
       origSlPrice: origSl,
       slPrice: currentSl,
       tpPrice,
       beTriggerPrice,
       beTriggered,
       beTime,
-      exitPrice,
-      exitTime,
+      exitPrice: exitPrice || (outcome === 'WIN' ? tpPrice : (outcome === 'BE' ? entryPrice : origSl)),
       outcome,
+      pipsResult: tradePips,
       pips: tradePips,
       durationBars
     });
   });
 
-  const totalTrades = enhancedTrades.length;
-  const winRate = totalTrades > 0 ? Number(((wins / totalTrades) * 100).toFixed(1)) : 0;
-  const nonLossRate = totalTrades > 0 ? Number((((wins + beCount) / totalTrades) * 100).toFixed(1)) : 0;
+  const winRate = executedCount > 0 ? Number(((wins / executedCount) * 100).toFixed(1)) : 0;
+  const nonLossRate = executedCount > 0 ? Number((((wins + beCount) / executedCount) * 100).toFixed(1)) : 0;
 
-  const out = Object.assign({}, resultObj, {
-    autoBe,
-    slPips,
-    tpPips,
+  const updatedSummary = Object.assign({}, resultObj.summary || {}, {
+    executedTrades: executedCount,
     wins,
     beCount,
     losses,
-    totalTrades,
     winRate,
     nonLossRate,
-    netPips
+    netPips,
+    autoBe
   });
 
-  if (Array.isArray(out.trades)) out.trades = enhancedTrades;
-  if (Array.isArray(out.results)) out.results = enhancedTrades;
-  if (!Array.isArray(out.trades)) out.trades = enhancedTrades;
-  return out;
+  return Object.assign({}, resultObj, {
+    autoBe,
+    totalTrades: executedCount,
+    wins,
+    beCount,
+    losses,
+    winRate,
+    nonLossRate,
+    netPips,
+    summary: updatedSummary,
+    trades: updatedTrades
+  });
 }
