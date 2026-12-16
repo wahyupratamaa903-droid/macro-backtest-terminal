@@ -20,6 +20,7 @@
 
     // State machine real-time candle-by-candle
     lastProcessedBarTime: 0,
+    prevVisibleCount: 0,
     lastResolvedBias: 'BUY',
     activeSetup: null, // { id, code, title, newsTime, bias, stage: 'WAIT_PULLBACK'|'WAIT_CONFIRM', barsWaited, actual, previous }
     triggeredNewsIds: new Set(),
@@ -489,17 +490,26 @@
   // Dipanggil saat setData dipanggil (misal saat Reset, ganti periode, atau Next News)
   function onReplayVisibleBarsUpdated(visibleArr) {
     if (!Array.isArray(visibleArr) || visibleArr.length < 2) return;
-    // Jika user reset ke awal periode, reset state machine
-    if (visibleArr.length <= 85) {
+    const curLen = visibleArr.length;
+    const prevLen = state.prevVisibleCount || 0;
+    state.prevVisibleCount = curLen;
+
+    // Reset state hanya jika user mundur (-1), menekan Reset, atau ganti periode (jumlah bar menyusut)
+    if (prevLen > 0 && curLen < prevLen) {
       state.lastProcessedBarTime = 0;
       state.activeSetup = null;
       state.triggeredNewsIds.clear();
       updateStatusBanner();
       return;
     }
-    const lastClosed = visibleArr[visibleArr.length - 2];
-    if (lastClosed && normSec(lastClosed.time) > state.lastProcessedBarTime) {
-      evaluateClosedCandle(lastClosed);
+
+    // Jika user melompat maju beberapa candle sekaligus (misal klik Next News), evaluasi candle tertutup yang terlewati
+    const startIdx = prevLen > 1 ? Math.max(0, prevLen - 1) : Math.max(0, curLen - 2);
+    for (let i = startIdx; i <= curLen - 2; i++) {
+      const bar = visibleArr[i];
+      if (bar && normSec(bar.time) > state.lastProcessedBarTime) {
+        evaluateClosedCandle(bar);
+      }
     }
   }
 
@@ -782,37 +792,37 @@
   function mountAutopilotUI() {
     if (!document.body || document.getElementById('autopilot-replay-deck')) return;
 
-    // 1. Panel Kontrol Autopilot Visual tepat di atas chart utama
+    // 1. Panel Kontrol Autopilot Visual tepat di atas #replayChartWrap (di luar kotak chart)
     const deck = document.createElement('section');
     deck.id = 'autopilot-replay-deck';
-    deck.style.cssText = 'max-width:1200px;margin:10px auto;padding:0 12px;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;';
+    deck.style.cssText = 'box-sizing:border-box;width:100%;max-width:1200px;margin:10px auto;padding:0 12px;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;';
     deck.innerHTML = `
-      <div style="background:#0f172a;border:1px solid #f59e0b;border-radius:12px;padding:12px;box-shadow:0 8px 20px rgba(0,0,0,0.3);">
+      <div style="box-sizing:border-box;width:100%;background:#0f172a;border:1px solid #f59e0b;border-radius:12px;padding:11px;box-shadow:0 8px 20px rgba(0,0,0,0.3);overflow:hidden;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <label style="display:inline-flex;align-items:center;gap:7px;background:#1e293b;border:1px solid #f59e0b;padding:6px 11px;border-radius:8px;cursor:pointer;">
-              <input id="ap-toggle-enabled" type="checkbox" checked style="width:16px;height:16px;accent-color:#f59e0b;" />
-              <span style="font-size:12px;font-weight:900;color:#fbbf24;">🤖 AUTOPILOT ENTRY AKTIF</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:6px;background:#1e293b;border:1px solid #f59e0b;padding:6px 9px;border-radius:8px;cursor:pointer;">
+              <input id="ap-toggle-enabled" type="checkbox" checked style="width:15px;height:15px;accent-color:#f59e0b;" />
+              <span style="font-size:11px;font-weight:900;color:#fbbf24;">🤖 AUTOPILOT AKTIF</span>
             </label>
-            <label style="display:inline-flex;align-items:center;gap:7px;background:#1e293b;border:1px solid #38bdf8;padding:6px 11px;border-radius:8px;cursor:pointer;">
-              <input id="ap-toggle-autobe" type="checkbox" checked style="width:16px;height:16px;accent-color:#38bdf8;" />
-              <span style="font-size:12px;font-weight:800;color:#38bdf8;">🛡️ Auto BE (1:1)</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;background:#1e293b;border:1px solid #38bdf8;padding:6px 9px;border-radius:8px;cursor:pointer;">
+              <input id="ap-toggle-autobe" type="checkbox" checked style="width:15px;height:15px;accent-color:#38bdf8;" />
+              <span style="font-size:11px;font-weight:800;color:#38bdf8;">🛡️ Auto BE (1:1)</span>
             </label>
           </div>
           <button id="btn-ap-jump-entry" type="button"
-            style="background:#f59e0b;border:1px solid #fbbf24;color:#0f172a;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:900;cursor:pointer;">
+            style="width:100%;max-width:260px;background:#f59e0b;border:1px solid #fbbf24;color:#0f172a;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:900;cursor:pointer;">
             ⚡ Lanjut ke Entry Berikutnya
           </button>
         </div>
 
-        <div id="ap-state-badge" style="font-size:12px;font-weight:800;color:#38bdf8;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:7px 10px;margin-bottom:8px;">
+        <div id="ap-state-badge" style="font-size:11px;line-height:1.4;font-weight:800;color:#38bdf8;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:7px 9px;margin-bottom:8px;word-break:break-word;">
           📡 Memantau Jadwal News (Actual vs Previous) • Tekan Play / +1 Candle / Lanjut ke Entry Berikutnya
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:8px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:8px;">
           <div>
             <label style="display:block;font-size:10px;color:#94a3b8;margin-bottom:3px;">Filter Berita USD</label>
-            <select id="ap-sel-catalyst" style="width:100%;background:#020617;border:1px solid #334155;color:#f8fafc;border-radius:7px;padding:6px 8px;font-size:12px;font-weight:700;">
+            <select id="ap-sel-catalyst" style="width:100%;box-sizing:border-box;background:#020617;border:1px solid #334155;color:#f8fafc;border-radius:7px;padding:6px 7px;font-size:11px;font-weight:700;">
               <option value="ALL">SEMUA (NFP + CPI + FOMC)</option>
               <option value="NFP">NFP Saja</option>
               <option value="CPI">CPI Saja</option>
@@ -821,36 +831,36 @@
           </div>
           <div>
             <label style="display:block;font-size:10px;color:#94a3b8;margin-bottom:3px;">Aturan Posisi Floating</label>
-            <select id="ap-sel-floating" style="width:100%;background:#020617;border:1px solid #334155;color:#f8fafc;border-radius:7px;padding:6px 8px;font-size:12px;font-weight:700;">
+            <select id="ap-sel-floating" style="width:100%;box-sizing:border-box;background:#020617;border:1px solid #334155;color:#f8fafc;border-radius:7px;padding:6px 7px;font-size:11px;font-weight:700;">
               <option value="SMART_SAME_BE">Smart: 2x Searah + BE-Unlock</option>
               <option value="STRICT_SINGLE">Strict 1 Posisi Aktif</option>
               <option value="UNLIMITED_STACK">Bebas Tumpuk Semua</option>
             </select>
           </div>
           <div>
-            <label style="display:block;font-size:10px;color:#94a3b8;margin-bottom:3px;">Batas Kadaluarsa (0 = Tanpa Batas)</label>
+            <label style="display:block;font-size:10px;color:#94a3b8;margin-bottom:3px;">Batas Kadaluarsa (0=Bebas)</label>
             <input id="ap-inp-maxwait" type="number" value="0" min="0" max="200"
-              style="width:100%;box-sizing:border-box;background:#020617;border:1px solid #334155;color:#f8fafc;border-radius:7px;padding:6px 8px;font-size:12px;font-weight:700;" />
+              style="width:100%;box-sizing:border-box;background:#020617;border:1px solid #334155;color:#f8fafc;border-radius:7px;padding:6px 7px;font-size:11px;font-weight:700;" />
           </div>
           <div style="display:flex;align-items:flex-end;">
-            <label style="display:inline-flex;align-items:center;gap:6px;background:#020617;border:1px solid #334155;border-radius:7px;padding:6px 9px;width:100%;cursor:pointer;font-size:11px;font-weight:700;color:#cbd5e1;">
-              <input id="ap-toggle-doji" type="checkbox" style="width:15px;height:15px;accent-color:#22c55e;" />
-              Abaikan Doji (Open=Close)
+            <label style="display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;background:#020617;border:1px solid #334155;border-radius:7px;padding:6px 8px;width:100%;cursor:pointer;font-size:11px;font-weight:700;color:#cbd5e1;">
+              <input id="ap-toggle-doji" type="checkbox" style="width:14px;height:14px;accent-color:#22c55e;" />
+              Abaikan Doji
             </label>
           </div>
         </div>
 
-        <div id="ap-live-log" style="font-size:11px;color:#94a3b8;">
+        <div id="ap-live-log" style="font-size:11px;line-height:1.4;color:#94a3b8;word-break:break-word;">
           Log Autopilot: Siap mengeksekusi sinyal konfirmasi penutupan candle H4 langsung ke chart Replay.
         </div>
       </div>
     `;
 
-    // Sisipkan tepat sebelum container chart utama agar langsung terlihat bersama chart & tombol Play
-    const chartCanvas = document.querySelector('canvas');
-    const chartCard = chartCanvas ? chartCanvas.closest('section, div[class*="card"], div[class*="panel"], div') : null;
-    if (chartCard && chartCard.parentElement) {
-      chartCard.parentElement.insertBefore(deck, chartCard);
+    // Pasang DI LUAR & tepat di atas #replayChartWrap agar tidak merusak dimensi grafik
+    const chartWrap = document.getElementById('replayChartWrap') || document.getElementById('replayChart');
+    const outerCard = chartWrap ? (chartWrap.closest('section, .card, .panel') || chartWrap) : null;
+    if (outerCard && outerCard.parentElement) {
+      outerCard.parentElement.insertBefore(deck, outerCard);
     } else {
       (document.querySelector('main') || document.body).prepend(deck);
     }
