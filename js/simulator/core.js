@@ -745,7 +745,7 @@ const INITIAL_BALANCE = 10000;
 
       try {
         const [stratRes, newsRes, histRes] = await Promise.allSettled([
-          fetch('/api/xau-strategy?startYear = 2010&endYear=2026'),
+          fetch('/api/xau-strategy?startYear=2010&endYear=2026'),
           fetch('/api/replay-news'),
           fetch('/api/history')
         ]);
