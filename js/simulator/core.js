@@ -1705,9 +1705,52 @@ window.__XAU_SIM_BRIDGE__ = {
 };
 
 
-// === LIVE TRADE NORMALIZER & SINGLE SOURCE OF TRUTH ===
+// === LIVE TRADE NORMALIZER, SANITIZER & JOURNAL CLEAR ENGINE ===
 (function () {
-  const REAL_TRADE_VARS = ['stateHistoryStack'];
+  function getCoreClosedTradesRef() {
+    try {
+      if (true && typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) {
+        return closedTrades;
+      }
+    } catch (_) {}
+    if (window.__XAU_SIM_BRIDGE__ && window.__XAU_SIM_BRIDGE__.getState) {
+      const st = window.__XAU_SIM_BRIDGE__.getState();
+      if (st && Array.isArray(st.closedTrades)) return st.closedTrades;
+    }
+    return null;
+  }
+
+  function setCoreClosedTradesArr(cleanArr) {
+    const ref = getCoreClosedTradesRef();
+    if (ref && Array.isArray(ref)) {
+      ref.length = 0;
+      for (let i = 0; i < cleanArr.length; i++) ref.push(cleanArr[i]);
+    }
+    if (window.__XAU_SIM_BRIDGE__ && typeof window.__XAU_SIM_BRIDGE__.setState === 'function') {
+      try { window.__XAU_SIM_BRIDGE__.setState({ closedTrades: cleanArr }); } catch (_) {}
+    }
+  }
+
+  function getCoreInitBal() {
+    try {
+      if (true && typeof initialBalance !== 'undefined') {
+        return Number(initialBalance) || 10000;
+      }
+    } catch (_) {}
+    return 10000;
+  }
+
+  function setCoreBal(val) {
+    const num = Number(val) || 10000;
+    try {
+      if (true && typeof balance !== 'undefined') {
+        balance = num;
+      }
+    } catch (_) {}
+    if (window.__XAU_SIM_BRIDGE__ && typeof window.__XAU_SIM_BRIDGE__.setState === 'function') {
+      try { window.__XAU_SIM_BRIDGE__.setState({ balance: num }); } catch (_) {}
+    }
+  }
 
   function parseEpochSecSafe(val) {
     if (val === null || val === undefined || val === '') return null;
@@ -1748,10 +1791,8 @@ window.__XAU_SIM_BRIDGE__ = {
     const entryPrice = Number.isFinite(entryPxRaw) ? entryPxRaw : 0;
     const exitPrice = Number.isFinite(exitPxRaw) ? exitPxRaw : 0;
 
-    // GERBANG KETAT: Tolak mutlak objek palsu/hantu yang tidak memiliki harga entry & exit riil (> 0)
-    if (entryPrice <= 0 || exitPrice <= 0) {
-      return null;
-    }
+    // Tolak transaksi korup/palsu dengan harga entry atau exit <= 0
+    if (entryPrice <= 0 || exitPrice <= 0) return null;
 
     const rawSide = String(tr.type ?? tr.side ?? tr.direction ?? tr.action ?? tr.dir ?? '').toUpperCase();
     if (!rawSide.includes('BUY') && !rawSide.includes('SELL') && rawSide !== 'LONG' && rawSide !== 'SHORT') {
@@ -1798,7 +1839,7 @@ window.__XAU_SIM_BRIDGE__ = {
 
     return {
       ...tr,
-      id: tr.id ?? tr.tradeNo ?? tr.num ?? ((idx ?? 0) + 1),
+      id: (idx ?? 0) + 1,
       type,
       lot,
       entryTime,
@@ -1814,42 +1855,80 @@ window.__XAU_SIM_BRIDGE__ = {
     };
   };
 
-  // Bersihkan seluruh sesi di localStorage dari transaksi korup (Entry 0.00 / Exit 0.00) saat halaman dimuat
-  function sanitizeAllStoredSessions() {
+  window.__SANITIZE_ALL_SESSIONS_NOW__ = function () {
     try {
       const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
       if (!rawList) return;
       const list = JSON.parse(rawList);
       if (!Array.isArray(list)) return;
       let changed = false;
+
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
         const origArr = Array.isArray(s.closedTrades) ? s.closedTrades : [];
         const cleanArr = origArr.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
-        if (cleanArr.length !== origArr.length) {
-          changed = true;
-          const initBal = Number(s.initialBalance) || 10000;
-          const netPnl = cleanArr.reduce((acc, t) => acc + (Number(t.pnl) || 0), 0);
+        const initBal = Number(s.initialBalance) || 10000;
+        const netPnl = cleanArr.reduce((acc, t) => acc + (Number(t.pnl) || 0), 0);
+        const expectedBal = cleanArr.length > 0 ? (initBal + netPnl) : initBal;
+
+        if (cleanArr.length !== origArr.length || Math.abs((Number(s.balance) || initBal) - expectedBal) > 0.001) {
           s.closedTrades = cleanArr;
-          s.balance = cleanArr.length > 0 ? (initBal + netPnl) : initBal;
+          s.balance = expectedBal;
+          changed = true;
         }
       }
+
       if (changed) {
         localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
       }
+
+      // Bersihkan juga key legacy localStorage yang menyimpan array trade korup
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k === 'xau_replay_isolated_sessions_v1') continue;
+        if (/trade|journal/i.test(k)) {
+          try {
+            const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+            if (Array.isArray(parsed)) {
+              const cleaned = parsed.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
+              if (cleaned.length !== parsed.length) {
+                localStorage.setItem(k, JSON.stringify(cleaned));
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      // Sinkronkan memori core.js dengan sesi aktif yang bersih
+      const activeSes = list.find((s) => s.id === activeId);
+      if (activeSes) {
+        const cleanActive = Array.isArray(activeSes.closedTrades) ? activeSes.closedTrades : [];
+        setCoreClosedTradesArr(cleanActive);
+        setCoreBal(activeSes.balance);
+      }
+
+      // Perbarui tampilan teks dropdown pilihan sesi agar selalu cocok dengan jumlah trade bersih
+      const allSelects = document.querySelectorAll('select');
+      for (const sel of allSelects) {
+        for (const opt of sel.options) {
+          const matchedSes = list.find((s) => s.id === opt.value || (opt.textContent && s.name && opt.textContent.includes(s.name)));
+          if (matchedSes && /\(\d+\s*Trade\)/i.test(opt.textContent || '')) {
+            const cnt = Array.isArray(matchedSes.closedTrades) ? matchedSes.closedTrades.length : 0;
+            const balStr = '$' + (Number(matchedSes.balance) || 10000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            opt.textContent = opt.textContent
+              .replace(/\$\d[\d,]*\.\d{2}/, balStr)
+              .replace(/\(\d+\s*Trade\)/i, `(${cnt} Trade)`);
+          }
+        }
+      }
     } catch (_) {}
-  }
-  sanitizeAllStoredSessions();
+  };
 
   window.__READ_CORE_MEMORY_TRADES__ = function () {
-    for (let i = 0; i < REAL_TRADE_VARS.length; i++) {
-      try {
-        const arr = eval(REAL_TRADE_VARS[i]);
-        if (Array.isArray(arr) && arr.length > 0) {
-          const clean = arr.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
-          if (clean.length > 0) return clean;
-        }
-      } catch (_) {}
+    const ref = getCoreClosedTradesRef();
+    if (Array.isArray(ref) && ref.length > 0) {
+      return ref.map((t, idx) => window.__NORMALIZE_XAU_TRADE__(t, idx)).filter(Boolean);
     }
     return [];
   };
@@ -1892,23 +1971,19 @@ window.__XAU_SIM_BRIDGE__ = {
     return [];
   };
 
-  // Fungsi Hapus Jurnal Terisolasi untuk Sesi Aktif
   window.__CLEAR_ACTIVE_SESSION_JOURNAL__ = function (skipConfirm) {
     if (!skipConfirm && !window.confirm('Hapus semua transaksi tertutup pada jurnal sesi aktif ini?')) {
       return false;
     }
     window.__IS_CLEARING_JOURNAL__ = true;
     try {
-      // 1. Kosongkan semua variabel array transaksi di memori core.js
-      for (let i = 0; i < REAL_TRADE_VARS.length; i++) {
-        try {
-          const arr = eval(REAL_TRADE_VARS[i]);
-          if (Array.isArray(arr)) arr.length = 0;
-        } catch (_) {}
-      }
+      let initBal = getCoreInitBal();
 
-      // 2. Kosongkan closedTrades & reset balance = initialBalance pada sesi aktif di localStorage
-      let initBal = (typeof initialBalance !== 'undefined') ? (Number(initialBalance) || 10000) : 10000;
+      // 1. Kosongkan closedTrades di memori core.js
+      setCoreClosedTradesArr([]);
+      setCoreBal(initBal);
+
+      // 2. Kosongkan closedTrades pada sesi aktif di localStorage
       try {
         const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
         const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
@@ -1922,7 +1997,6 @@ window.__XAU_SIM_BRIDGE__ = {
             localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
           }
         }
-        // Bersihkan juga key jurnal global lama
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
           if (k && /journal|closed.?trade|trade.?history/i.test(k) && k !== 'xau_replay_isolated_sessions_v1') {
@@ -1931,18 +2005,25 @@ window.__XAU_SIM_BRIDGE__ = {
         }
       } catch (_) {}
 
-      if (typeof balance !== 'undefined') balance = initBal;
+      // 3. Kosongkan IndexedDB vault agar data lama tidak dipulihkan otomatis
+      try {
+        const req = indexedDB.open('xau_journal_immutable_vault_v1');
+        req.onsuccess = function (e) {
+          try {
+            const db = e.target.result;
+            const stores = Array.from(db.objectStoreNames);
+            if (stores.length > 0) {
+              const tx = db.transaction(stores, 'readwrite');
+              stores.forEach((st) => tx.objectStore(st).clear());
+            }
+          } catch (_) {}
+        };
+      } catch (_) {}
 
-      // 3. Perbarui label dropdown sesi agar langsung berubah menjadi (0 Trade)
-      const sel = document.querySelector('select');
-      if (sel && sel.options && sel.selectedIndex >= 0) {
-        const opt = sel.options[sel.selectedIndex];
-        if (opt && opt.textContent) {
-          opt.textContent = opt.textContent.replace(/\(\d+\s*Trade\)/i, '(0 Trade)');
-        }
-      }
+      // 4. Perbarui label dropdown sesi menjadi (0 Trade)
+      window.__SANITIZE_ALL_SESSIONS_NOW__();
 
-      // 4. Perbarui tabel jurnal, analitik Myfxbook, 3-News, dan tampilan replay
+      // 5. Perbarui tabel jurnal, analitik Myfxbook, 3-News, dan render chart
       if (typeof window.__ENFORCE_JOURNAL_DOM__ === 'function') {
         try { window.__ENFORCE_JOURNAL_DOM__([]); } catch (_) {}
       }
@@ -1953,12 +2034,12 @@ window.__XAU_SIM_BRIDGE__ = {
         try { renderReplayState(); } catch (_) {}
       }
     } finally {
-      setTimeout(() => { window.__IS_CLEARING_JOURNAL__ = false; }, 500);
+      setTimeout(() => { window.__IS_CLEARING_JOURNAL__ = false; }, 700);
     }
     return true;
   };
 
-  // Pasang event listener delegasi (capture) khusus tombol 'Hapus Jurnal' agar 100% responsif
+  // Tangkap klik pada tombol Hapus Jurnal (fase capture agar tidak terhalang handler lama)
   document.addEventListener('click', function (ev) {
     const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
     if (!btn) return;
@@ -1981,8 +2062,7 @@ window.__XAU_SIM_BRIDGE__ = {
         }
         if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
           try {
-            const initBal = (typeof initialBalance !== 'undefined') ? Number(initialBalance) : 10000;
-            window.__SYNC_ISOLATED_ANALYTICS__(initBal, trades);
+            window.__SYNC_ISOLATED_ANALYTICS__(getCoreInitBal(), trades);
           } catch (_) {}
         }
       }
@@ -1990,4 +2070,8 @@ window.__XAU_SIM_BRIDGE__ = {
     };
     renderReplayState.__patchedLiveSync = true;
   }
+
+  window.__SANITIZE_ALL_SESSIONS_NOW__();
+  setTimeout(() => window.__SANITIZE_ALL_SESSIONS_NOW__(), 400);
+  setTimeout(() => window.__SANITIZE_ALL_SESSIONS_NOW__(), 1500);
 })();

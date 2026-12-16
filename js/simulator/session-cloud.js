@@ -753,3 +753,97 @@
     initSessionIsolation();
   }
 })();
+
+
+// === PERIOD RANGE PERSISTENCE LOCK (ANTI-RESET SAAT REFRESH) ===
+(function () {
+  function findPeriodSelect() {
+    const selects = document.querySelectorAll('select');
+    for (const sel of selects) {
+      for (const opt of sel.options) {
+        if (/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}/.test(opt.textContent || '') ||
+            /\d{4}-\d{2}-\d{2}/.test(opt.value || '')) {
+          return sel;
+        }
+      }
+    }
+    return null;
+  }
+
+  function saveSelectedPeriodToActiveSession(sel) {
+    if (!sel || window.__IS_RESTORING_PERIOD__) return;
+    try {
+      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+      if (!rawList || !activeId) return;
+      const list = JSON.parse(rawList);
+      const idx = list.findIndex((s) => s.id === activeId);
+      if (idx === -1) return;
+
+      const optText = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent.trim() : '';
+      list[idx].savedPeriodValue = sel.value;
+      list[idx].savedPeriodLabel = optText;
+      localStorage.setItem('xau_replay_isolated_sessions_v1', JSON.stringify(list));
+    } catch (_) {}
+  }
+
+  function restoreSavedPeriodForActiveSession() {
+    const sel = findPeriodSelect();
+    if (!sel) return;
+
+    if (!sel.__periodLockBound) {
+      sel.__periodLockBound = true;
+      sel.addEventListener('change', () => saveSelectedPeriodToActiveSession(sel));
+      if (window.MutationObserver) {
+        const optObs = new MutationObserver(() => {
+          if (!window.__IS_RESTORING_PERIOD__) {
+            setTimeout(restoreSavedPeriodForActiveSession, 80);
+          }
+        });
+        optObs.observe(sel, { childList: true });
+      }
+    }
+
+    try {
+      const rawList = localStorage.getItem('xau_replay_isolated_sessions_v1');
+      const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+      if (!rawList || !activeId) return;
+      const list = JSON.parse(rawList);
+      const ses = list.find((s) => s.id === activeId);
+      if (!ses) return;
+
+      let targetIdx = -1;
+      if (ses.savedPeriodValue) {
+        targetIdx = Array.from(sel.options).findIndex((o) => o.value === ses.savedPeriodValue);
+      }
+      if (targetIdx === -1 && ses.savedPeriodLabel) {
+        targetIdx = Array.from(sel.options).findIndex((o) => o.textContent.trim() === ses.savedPeriodLabel);
+      }
+      if (targetIdx === -1 && ses.name) {
+        const yearMatch = String(ses.name).match(/\b(20\d{2})\b/);
+        if (yearMatch) {
+          const yr = yearMatch[1];
+          targetIdx = Array.from(sel.options).findIndex((o) => (o.value + ' ' + o.textContent).includes(yr));
+        }
+      }
+
+      if (targetIdx !== -1 && sel.selectedIndex !== targetIdx) {
+        window.__IS_RESTORING_PERIOD__ = true;
+        try {
+          sel.selectedIndex = targetIdx;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        } finally {
+          setTimeout(() => { window.__IS_RESTORING_PERIOD__ = false; }, 350);
+        }
+      }
+    } catch (_) {}
+
+    if (typeof window.__SANITIZE_ALL_SESSIONS_NOW__ === 'function') {
+      window.__SANITIZE_ALL_SESSIONS_NOW__();
+    }
+  }
+
+  setTimeout(restoreSavedPeriodForActiveSession, 300);
+  setTimeout(restoreSavedPeriodForActiveSession, 1000);
+  setTimeout(restoreSavedPeriodForActiveSession, 2200);
+})();

@@ -159,7 +159,7 @@
     for (let i = 0; i < trades.length; i++) {
       const tr = trades[i];
       const pnl = Number(tr.pnl ?? tr.profit ?? 0) || 0;
-      const pips = Number(tr.pips ?? 0) || 0;
+      const pips = Number((Number(tr.pips) || 0) ?? 0) || 0;
       const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? 'BUY').toUpperCase();
       const isSell = dirRaw.includes('SELL');
 
@@ -197,7 +197,7 @@
       if (entrySec && exitSec && exitSec > entrySec) {
         totalHoldSec += (exitSec - entrySec);
       } else {
-        const bars = Number(tr.holdBars ?? tr.bars ?? 1) || 1;
+        const bars = Number(tr.holdBars ?? (Number(tr.bars) || 1) ?? 1) || 1;
         totalHoldSec += bars * 4 * 3600;
       }
     }
