@@ -239,7 +239,7 @@
 
     const list = isSharedReadOnly && sharedSessionSnapshot ? [sharedSessionSnapshot] : sessionsStore;
     sel.innerHTML = list.map((s) => {
-      const bal = Number(s.balance ?? s.initialBalance ?? 100000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const bal = Number(s.balance ?? s.initialBalance ?? 10000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const cnt = Array.isArray(s.closedTrades) ? s.closedTrades.length : 0;
       const lev = s.leverage || 500;
       return `<option value="${s.id}">${s.name} • $${bal} • 1:${lev} (${cnt} Trade)</option>`;
@@ -274,7 +274,7 @@
     const id = btn.id || '';
     const label = (btn.textContent || '').trim();
 
-    if (isSharedReadOnly && (id === 'buyBtn' || id === 'sellBtn' || id === 'closeAllBtn' || id === 'beAllBtn')) {
+    if (isSharedReadOnly && (id === 'buyBtn' || id === 'buyMarketBtn' || id === 'sellBtn' || id === 'sellMarketBtn' || id === 'closeAllBtn' || id === 'beAllBtn')) {
       e.stopImmediatePropagation();
       e.preventDefault();
       if (typeof showToast === 'function') {
@@ -283,7 +283,7 @@
       return;
     }
 
-    if (!isSharedReadOnly && (id === 'buyBtn' || id === 'sellBtn')) {
+    if (!isSharedReadOnly && (id === 'buyBtn' || id === 'buyMarketBtn' || id === 'sellBtn' || id === 'sellMarketBtn')) {
       const ses = sessionsStore.find((s) => s.id === activeSessionId);
       const lev = Number(ses?.leverage) || 500;
       const lotInput = document.getElementById('lotSizeInput') || document.getElementById('lotInput');

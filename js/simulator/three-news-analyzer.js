@@ -120,23 +120,41 @@
       return;
     }
 
-    const newestTrade = trades[trades.length - 1];
+    const __toTradeMs = (tr) => {
+      if (!tr || typeof tr !== 'object') return null;
+      const raw = tr.closeTime ?? tr.closedAt ?? tr.exitTime ?? tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp;
+      if (typeof raw === 'number' && Number.isFinite(raw)) return raw < 1e12 ? raw * 1000 : raw;
+      if (typeof raw === 'string') { const p = Date.parse(raw); if (Number.isFinite(p)) return p; }
+      return null;
+    };
+    const __t0 = trades.length > 1 ? __toTradeMs(trades[0]) : null;
+    const __tN = trades.length > 1 ? __toTradeMs(trades[trades.length - 1]) : null;
+    const orderedTrades = (__t0 !== null && __tN !== null && __t0 < __tN) ? [...trades].reverse() : trades;
+
+    const newestTrade = orderedTrades[0];
     const expectedFirstTime = formatTradeTimeWib(newestTrade);
     const firstRowText = tbody.rows.length > 0 ? (tbody.rows[0].textContent || '') : '';
-    const isExactMatch = tbody.rows.length === trades.length && firstRowText.includes(expectedFirstTime);
+    const isExactMatch = tbody.rows.length === orderedTrades.length && firstRowText.includes(expectedFirstTime);
     if (isExactMatch) return;
+
+    const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
     const colCount = (tbody.parentElement && tbody.parentElement.tHead && tbody.parentElement.tHead.rows[0])
       ? tbody.parentElement.tHead.rows[0].cells.length
       : 9;
 
-    const rowsHtml = [...trades].reverse().map((tr, revIdx) => {
-      const num = tr.id ?? (trades.length - revIdx);
-      const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? 'BUY').toUpperCase();
-      const isBuy = !dirRaw.includes('SELL');
+    const rowsHtml = orderedTrades.map((tr, idx) => {
+      const num = tr.id ?? (orderedTrades.length - idx);
+      const __dirCands = [tr.side, tr.type, tr.direction, tr.action, tr.dir];
+      let isBuy = true;
+      for (let __di = 0; __di < __dirCands.length; __di++) {
+        const __u = String(__dirCands[__di] ?? '').toUpperCase();
+        if (__u.includes('SELL') || __u === 'SHORT') { isBuy = false; break; }
+        if (__u.includes('BUY') || __u === 'LONG') { isBuy = true; break; }
+      }
       const dirColor = isBuy ? '#22c55e' : '#ef4444';
       const lot = Number(tr.lot ?? tr.lots ?? tr.volume ?? 0.1).toFixed(2).replace(/\.00$/, '.0');
-      const normTr = (typeof window.__NORMALIZE_XAU_TRADE__ === 'function') ? (window.__NORMALIZE_XAU_TRADE__(tr, revIdx) || tr) : tr;
+      const normTr = (typeof window.__NORMALIZE_XAU_TRADE__ === 'function') ? (window.__NORMALIZE_XAU_TRADE__(tr, idx) || tr) : tr;
       const timeStr = (normTr.entryTime && normTr.entryTime !== '-') ? normTr.entryTime : formatTradeTimeWib(normTr);
       const entryPx = Number(tr.entryPrice ?? tr.entry ?? tr.openPrice ?? 0).toFixed(2);
       const exitPx = Number(tr.exitPrice ?? tr.exit ?? tr.closePrice ?? 0).toFixed(2);
@@ -146,13 +164,13 @@
       const note = tr.catalyst ?? tr.event ?? tr.reason ?? tr.note ?? '-';
 
       const cells = [
-        `<td style="color:#94a3b8;font-family:'JetBrains Mono',monospace;">#${num}</td>`,
+        `<td style="color:#94a3b8;font-family:'JetBrains Mono',monospace;">#${escHtml(num)}</td>`,
         `<td style="color:${dirColor};font-weight:800;">${isBuy ? 'BUY' : 'SELL'}</td>`,
         `<td style="font-family:'JetBrains Mono',monospace;">${lot}</td>`,
-        `<td style="font-family:'JetBrains Mono',monospace;white-space:nowrap;">${timeStr}</td>`,
+        `<td style="font-family:'JetBrains Mono',monospace;white-space:nowrap;">${escHtml(timeStr)}</td>`,
         `<td style="font-family:'JetBrains Mono',monospace;">${entryPx}</td>`,
         `<td style="font-family:'JetBrains Mono',monospace;">${exitPx}</td>`,
-        `<td style="color:#cbd5e1;font-size:11px;white-space:nowrap;">${note}</td>`,
+        `<td style="color:#cbd5e1;font-size:11px;white-space:nowrap;">${escHtml(note)}</td>`,
         `<td style="color:${pnlColor};font-family:'JetBrains Mono',monospace;">${pips >= 0 ? '+' : ''}${pips.toFixed(0)}</td>`,
         `<td style="color:${pnlColor};font-weight:800;font-family:'JetBrains Mono',monospace;">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>`
       ];
@@ -329,7 +347,7 @@
 
     function parseEventEpochSec(ev) {
       if (!ev || typeof ev !== 'object') return null;
-      const numKeys = ['timestamp', 'unix', 'ts', 'epoch', 'timeSec', 'timeMs'];
+      const numKeys = ['timestamp', 'timestampSec', 'newsCandleTimeSec', 'unix', 'ts', 'epoch', 'timeSec', 'timeMs'];
       for (let i = 0; i < numKeys.length; i++) {
         const v = ev[numKeys[i]];
         if (typeof v === 'number' && v > 100000000) {
@@ -339,8 +357,8 @@
       if (typeof ev.time === 'number' && ev.time > 100000000) {
         return ev.time > 1e11 ? Math.floor(ev.time / 1000) : Math.floor(ev.time);
       }
-      const dateStr = String(ev.date ?? ev.dateStr ?? ev.day ?? '').trim();
-      const timeStr = String(ev.timeWib ?? ev.time ?? ev.hour ?? '').trim();
+      const dateStr = String(ev.dateISO ?? ev.date ?? ev.dateStr ?? ev.day ?? '').trim();
+      const timeStr = String(ev.timeWIB ?? ev.timeWib ?? ev.wib ?? ev.time ?? ev.hour ?? '').trim();
       const ymdMatch = dateStr.match(/^(\d{4}-\d{2}-\d{2})/);
       if (ymdMatch) {
         const ymd = ymdMatch[1];
@@ -359,7 +377,7 @@
         const fallbackDateSec = parseEpochSec(dateStr);
         if (fallbackDateSec) return fallbackDateSec;
       }
-      const strCandidates = [ev.datetime, ev.iso, ev.releaseTime, ev.timeWib, ev.time, ev.date];
+      const strCandidates = [ev.datetime, ev.iso, ev.releaseTime, ev.timeWIB, ev.timeWib, ev.time, ev.dateISO, ev.date];
       for (let i = 0; i < strCandidates.length; i++) {
         const parsed = parseEpochSec(strCandidates[i]);
         if (parsed) return parsed;
@@ -367,12 +385,16 @@
       return null;
     }
 
-    function detectCoreNewsType(title) {
+    function detectCoreNewsType(title, rawCode) {
+      const __cUp = String(rawCode || '').toUpperCase().trim();
+      if (__cUp === 'NFP') return 'NFP';
+      if (__cUp === 'CPI') return 'CPI';
+      if (__cUp === 'RATE' || __cUp === 'FOMC' || __cUp === 'FED' || __cUp === 'BUNGA') return 'FOMC';
       const s = String(title || '').toLowerCase();
       if (!s) return null;
       if (/non[-\s]?farm|nfp|payroll/.test(s)) return 'NFP';
       if (/\bcpi\b|consumer price|inflation/.test(s)) return 'CPI';
-      if (/fomc|federal funds|fed funds|fed rate|interest rate|rate decision|rate statement|monetary policy/.test(s)) return 'FOMC';
+      if (/fomc|federal funds|fed funds|fed rate|interest rate|rate decision|rate statement|monetary policy|suku bunga|\bbunga\b|\bffr\b/.test(s)) return 'FOMC';
       return null;
     }
 
@@ -395,8 +417,8 @@
       const coreEvents = [];
       for (let i = 0; i < rawEvents.length; i++) {
         const ev = rawEvents[i];
-        const title = ev.title ?? ev.event ?? ev.name ?? ev.indicator ?? '';
-        const coreType = detectCoreNewsType(title);
+        const title = `${ev.category || ''} ${ev.title ?? ev.event ?? ev.name ?? ev.indicator ?? ''}`;
+        const coreType = detectCoreNewsType(title, ev.code || ev.category);
         const sec = parseEventEpochSec(ev);
         if (coreType && sec) {
           // Deduplikasi per jenis berita dalam rentang 3 hari agar tidak ganda
@@ -416,9 +438,9 @@
       coreEvents.sort((a, b) => a.sec - b.sec);
 
       const stats = {
-        NFP: { key: 'NFP', label: '1. NFP (Non-Farm Payrolls)', total: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
-        CPI: { key: 'CPI', label: '2. CPI (Inflasi y/y & m/m)', total: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
-        FOMC: { key: 'FOMC', label: '3. Suku Bunga (FOMC / Fed)', total: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 }
+        NFP: { key: 'NFP', label: '1. NFP (Non-Farm Payrolls)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
+        CPI: { key: 'CPI', label: '2. CPI (Inflasi y/y & m/m)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
+        FOMC: { key: 'FOMC', label: '3. Suku Bunga (FOMC / Fed)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 }
       };
 
       let nonCoreCount = 0;
@@ -429,8 +451,13 @@
         const pips = Number(tr.pips ?? 0) || 0;
         const isWin = pnl > 0;
         const isLoss = pnl < 0;
-        const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? '').toUpperCase();
-        const dir = dirRaw.includes('SELL') ? 'SELL' : 'BUY';
+        const __dirCands = [tr.side, tr.type, tr.direction, tr.action, tr.dir];
+        let dir = 'BUY';
+        for (let __di = 0; __di < __dirCands.length; __di++) {
+          const __u = String(__dirCands[__di] ?? '').toUpperCase();
+          if (__u.includes('SELL') || __u === 'SHORT') { dir = 'SELL'; break; }
+          if (__u.includes('BUY') || __u === 'LONG') { dir = 'BUY'; break; }
+        }
         const entrySec = parseEpochSec(tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp);
 
         let matchedEv = null;
@@ -484,6 +511,9 @@
             ns.grossLoss += Math.abs(pnl);
             ns.curLossStreak++;
             if (ns.curLossStreak > ns.maxLossStreak) ns.maxLossStreak = ns.curLossStreak;
+          } else {
+            ns.beCount++;
+            ns.curLossStreak = 0;
           }
         } else {
           nonCoreCount++;
@@ -646,7 +676,7 @@
           </div>
           <div class="fn-news-stats">
             <div><span style="color:#34d399;">UNTUNG:</span> ${n.wins}x (${winPct.toFixed(0)}%)</div>
-            <div><span style="color:#f87171;">RUGI:</span> ${n.losses}x (${lossPct.toFixed(0)}%)</div>
+            <div><span style="color:#f87171;">RUGI:</span> ${n.losses}x (${lossPct.toFixed(0)}%)${n.beCount > 0 ? ` <span style="color:#94a3b8;">• BE ${n.beCount}x</span>` : ''}</div>
             <div>PF: <strong>${n.pf.toFixed(2)}</strong></div>
           </div>
           <div class="fn-news-sub">

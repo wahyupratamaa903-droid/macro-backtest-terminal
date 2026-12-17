@@ -15,8 +15,8 @@
 
   function tagAdaptiveContainers() {
     // 1. Tandai baris pembungkus tombol BUY & SELL
-    const buyBtn = document.getElementById('buyBtn');
-    const sellBtn = document.getElementById('sellBtn');
+    const buyBtn = document.getElementById('buyMarketBtn') || document.getElementById('buyBtn');
+    const sellBtn = document.getElementById('sellMarketBtn') || document.getElementById('sellBtn');
     if (buyBtn && sellBtn && buyBtn.parentElement) {
       buyBtn.parentElement.classList.add('adaptive-order-row');
       // Pastikan tombol SELL memiliki teks yang jelas jika kosong
@@ -102,7 +102,7 @@
   }
 
   function syncChartDimensions(activeMode) {
-    const chartEl = document.getElementById('chartContainer') || document.getElementById('tvChartContainer');
+    const chartEl = document.getElementById('replayChart') || document.getElementById('chartContainer') || document.getElementById('tvChartContainer');
     if (!chartEl) return;
     const targetH = activeMode === 'mobile' ? 285 : 440;
     chartEl.style.height = targetH + 'px';

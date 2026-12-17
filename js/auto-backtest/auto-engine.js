@@ -49,22 +49,19 @@
       if (!it) continue;
       let t = 0, o = NaN, h = NaN, l = NaN, c = NaN;
       if (Array.isArray(it) && it.length >= 5) {
-        const utcSec = normSec(it[0]);
-        t = state.chartIsWibShifted ? utcSec + 7 * 3600 : utcSec;
+        t = normSec(it[0]);
         o = Number(it[1]); h = Number(it[2]); l = Number(it[3]); c = Number(it[4]);
       } else if (typeof it === 'object') {
         o = Number(it.open ?? it.o); h = Number(it.high ?? it.h);
         l = Number(it.low ?? it.l); c = Number(it.close ?? it.c);
-        if (it.timeWibSec !== undefined && it.timeWibSec !== null) {
-          t = normSec(it.timeWibSec);
-          state.chartIsWibShifted = true;
-        } else if (it.time !== undefined && it.time !== null) {
+        if (it.time !== undefined && it.time !== null) {
           t = normSec(it.time);
-          state.chartIsWibShifted = false;
-        } else if (it.openTime !== undefined) {
-          const utcSec = normSec(it.openTime);
-          t = state.chartIsWibShifted ? utcSec + 7 * 3600 : utcSec;
+        } else if (it.openTime !== undefined && it.openTime !== null) {
+          t = normSec(it.openTime);
+        } else if (it.timeWibSec !== undefined && it.timeWibSec !== null) {
+          t = normSec(it.timeWibSec) - 7 * 3600;
         }
+        state.chartIsWibShifted = false;
       }
       if (t > 1200000000 && Number.isFinite(o) && Number.isFinite(c)) {
         state.allCandlesMap.set(t, { time: t, open: o, high: h, low: l, close: c });
@@ -218,7 +215,7 @@
     const raw = normSec(ev.time ?? ev.timeSec ?? ev.timestampSec ?? ev.newsCandleTimeSec ?? ev.timestamp);
     if (raw > 1e9) return raw;
     const dateStr = String(ev.dateISO || ev.date || '').trim();
-    const timeStr = String(ev.timeWIB || ev.wib || '20:30').replace(/\s*WIB/i, '').replace('.', ':').trim();
+    const timeStr = String(ev.timeWIB || ev.timeWib || ev.wib || '20:30').replace(/\s*WIB/i, '').replace('.', ':').trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       const hhmm = /^\d{1,2}:\d{2}$/.test(timeStr) ? timeStr.padStart(5, '0') : '20:30';
       const ms = Date.parse(`${dateStr}T${hhmm}:00+07:00`);
@@ -260,6 +257,22 @@
   }
 
   function getNativeOpenPositionsSummary() {
+    try {
+      const api = window.__REPLAY_OPEN_POS_API__;
+      if (api && typeof api.getAll === 'function') {
+        const list = api.getAll();
+        const count = list.length;
+        const hasBuy = list.some((p) => String(p.side || '').toUpperCase() === 'BUY');
+        const hasSell = list.some((p) => String(p.side || '').toUpperCase() === 'SELL');
+        const isAtBe = count > 0 && list.every((p) => {
+          const entry = Number(p.entryPrice);
+          const sl = Number(p.slPrice);
+          if (!Number.isFinite(entry) || !Number.isFinite(sl) || sl <= 0) return false;
+          return String(p.side || '').toUpperCase() === 'BUY' ? sl >= entry - 0.05 : sl <= entry + 0.05;
+        });
+        return { count, hasBuy, hasSell, isAtBe };
+      }
+    } catch (_) {}
     // Membaca kartu POSISI TERBUKA asli milik Market Replay
     const activeCountEl = Array.from(document.querySelectorAll('div,span')).find((el) => {
       const prev = el.previousElementSibling?.textContent || '';
@@ -290,7 +303,7 @@
   }
 
   function triggerNativeCloseAll() {
-    const btn = document.getElementById('btn-close-all') || findNativeButton(/Tutup Semua/i);
+    const btn = document.getElementById('closeAllBtn') || findNativeButton(/Tutup Semua/i);
     if (btn && !btn.disabled) {
       btn.click();
       return true;
@@ -427,12 +440,14 @@
     // 2. Cek apakah ada rilis berita makro (NFP / CPI / FOMC) di dalam rentang candle H4 yang baru ditutup ini
     const allNews = Array.from(state.allNewsMap.values());
     const matchingNews = allNews
-      .map((ev) => ({
-        raw: ev,
-        tSec: parseEventTimeSec(ev),
-        code: classifyCode(ev),
-        key: ev.id || `${ev.dateISO}_${ev.timeWIB}_${ev.code || ev.event}`
-      }))
+      .map((ev) => {
+        const tSec = parseEventTimeSec(ev);
+        const code = classifyCode(ev);
+        const key = (tSec > 0 && ['NFP', 'CPI', 'FOMC'].includes(code))
+          ? `${code}_${Math.floor(tSec / 86400)}`
+          : (ev.id || `${ev.dateISO || ev.date || ''}_${ev.timeWIB || ev.timeWib || ''}_${code || ev.event || ev.title || ''}`);
+        return { raw: ev, tSec, code, key };
+      })
       .filter((item) => ['NFP', 'CPI', 'FOMC'].includes(item.code))
       .filter((item) => state.catalystFilter === 'ALL' || item.code === state.catalystFilter)
       .filter((item) => item.tSec >= barTime && item.tSec < barEnd)
@@ -506,6 +521,26 @@
     updateStatusBanner();
   }
 
+  function getLastExecutedFill(fallbackPx) {
+    const sigPx = Number(fallbackPx).toFixed(2);
+    try {
+      const api = window.__REPLAY_OPEN_POS_API__;
+      if (api && typeof api.getAll === 'function') {
+        const list = api.getAll();
+        if (list.length > 0) {
+          const last = list[list.length - 1];
+          const px = Number(last.entryPrice);
+          if (Number.isFinite(px) && px > 0) {
+            const fillPx = px.toFixed(2);
+            const sigNote = Math.abs(px - Number(fallbackPx)) >= 0.05 ? ` [sinyal ${sigPx}]` : '';
+            return { px: fillPx, idLabel: last.id ? `#${last.id} ` : '', sigNote };
+          }
+        }
+      }
+    } catch (_) {}
+    return { px: sigPx, idLabel: '', sigNote: '' };
+  }
+
   function executeAutopilotSignal(setup, closedBar) {
     const pos = getNativeOpenPositionsSummary();
 
@@ -523,7 +558,8 @@
           // Koreksi user: Bila berita baru searah (floating BUY & sinyal baru BUY, atau SELL & SELL), buka posisi ke-2!
           const ok = triggerNativeOrder(setup.bias);
           if (ok) {
-            logAutopilotAction(`🚀 AUTO-ENTRY SEARAH (2x Posisi): ${setup.bias} @ ${Number(closedBar.close).toFixed(2)} (${setup.code})`);
+            const __f = getLastExecutedFill(closedBar.close);
+            logAutopilotAction(`🚀 AUTO-ENTRY SEARAH (2x Posisi): ${__f.idLabel}${setup.bias} @ ${__f.px}${__f.sigNote} (${setup.code})`);
             stopAutoJumpIfActive();
           }
           return ok;
@@ -539,7 +575,8 @@
 
     const ok = triggerNativeOrder(setup.bias);
     if (ok) {
-      logAutopilotAction(`🚀 AUTO-ENTRY ${setup.bias} @ ${Number(closedBar.close).toFixed(2)} • ${setup.code} (${fmtWib(setup.newsTime)})`);
+      const __f = getLastExecutedFill(closedBar.close);
+      logAutopilotAction(`🚀 AUTO-ENTRY ${__f.idLabel}${setup.bias} @ ${__f.px}${__f.sigNote} • ${setup.code} (${fmtWib(setup.newsTime)})`);
       stopAutoJumpIfActive();
     }
     return ok;
@@ -623,7 +660,7 @@
       if (tSec > 0) {
         const bucket = Math.floor(tSec / (4 * 3600)) * (4 * 3600);
         if (!newsByBar.has(bucket)) newsByBar.set(bucket, []);
-        newsByBar.get(bucket).push({ ev, tSec, code, key: ev.id || `${ev.dateISO}_${ev.timeWIB}_${code}` });
+        newsByBar.get(bucket).push({ ev, tSec, code, key: `${code}_${Math.floor(tSec / 86400)}` });
       }
     }
 
@@ -1042,8 +1079,11 @@
   let __lastObservedBarIdx = -1;
   function syncFromReplayClockDom() {
     const bodyTxt = document.body ? document.body.innerText : '';
-    const mCounter = bodyTxt.match(/\b(\d+)\s*\/\s*(\d{3,5})\b/);
-    const mClock = bodyTxt.match(/WAKTU:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*WIB/);
+    const barElTxt = document.getElementById('barCounter')?.textContent || '';
+    const clockElTxt = document.getElementById('simClock')?.textContent || '';
+    const mCounter = (barElTxt || bodyTxt).match(/\b(\d+)\s*\/\s*(\d{3,5})\b/);
+    const mClock = clockElTxt.match(/(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*WIB/)
+      || bodyTxt.match(/WAKTU:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*WIB/);
     if (!mCounter && !mClock) return;
 
     const curIdx = mCounter ? Number(mCounter[1]) : -1;

@@ -278,13 +278,13 @@ const INITIAL_BALANCE = 10000;
         let y = leftViewYear;
         if (m < 0) { m = 11; y--; }
         if (m > 11) { m = 0; y++; }
-        if (y >= 2020 && y <= 2026) { leftViewMonth = m; leftViewYear = y; }
+        if (y >= 2010 && y <= 2026) { leftViewMonth = m; leftViewYear = y; }
       } else {
         let m = rightViewMonth + delta;
         let y = rightViewYear;
         if (m < 0) { m = 11; y--; }
         if (m > 11) { m = 0; y++; }
-        if (y >= 2020 && y <= 2026) { rightViewMonth = m; rightViewYear = y; }
+        if (y >= 2010 && y <= 2026) { rightViewMonth = m; rightViewYear = y; }
       }
       renderCalendars();
     }
@@ -1681,7 +1681,7 @@ const INITIAL_BALANCE = 10000;
 
 // === ISOLATED EQUITY & DRAWDOWN RECALCULATOR ===
 window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) {
-  const initBal = Number(initBalOverride ?? (typeof initialBalance !== 'undefined' ? initialBalance : (typeof startBalance !== 'undefined' ? startBalance : 10000))) || 10000;
+  const initBal = Number(initBalOverride ?? (typeof INITIAL_BALANCE !== 'undefined' ? INITIAL_BALANCE : (typeof startBalance !== 'undefined' ? startBalance : 10000))) || 10000;
   const trades = Array.isArray(tradesOverride)
     ? tradesOverride
     : ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
@@ -1721,7 +1721,7 @@ window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) 
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && !k.startsWith('xau_replay_isolated_') && !k.startsWith('xau_replay_active_') && !k.startsWith('xau_replay_device_')) {
+      if (k && !k.startsWith('auto_bt_xau_replay_isolated_') && !k.startsWith('auto_bt_xau_replay_active_') && !k.startsWith('xau_replay_isolated_') && !k.startsWith('xau_replay_active_') && !k.startsWith('xau_replay_device_')) {
         keys.push(k);
       }
     }
@@ -1839,8 +1839,8 @@ window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) 
 window.__XAU_SIM_BRIDGE__ = {
   getState() {
     const bal = (typeof balance !== 'undefined') ? Number(balance) : 10000;
-    const initBal = (typeof initialBalance !== 'undefined') ? Number(initialBalance) : 10000;
-    const trades = ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades) && closedTrades.length ? closedTrades : null) || (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory) && equityHistory.length ? equityHistory : null) || (typeof stateHistoryStack !== 'undefined' && Array.isArray(stateHistoryStack) && stateHistoryStack.length ? stateHistoryStack : null) || []);
+    const initBal = (typeof INITIAL_BALANCE !== 'undefined') ? Number(INITIAL_BALANCE) : 10000;
+    const trades = (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades.filter((t) => t && typeof t === 'object' && !Array.isArray(t)) : [];
     const pos = (typeof openPositions !== 'undefined' && Array.isArray(openPositions)) ? openPositions : [];
     const idx = (typeof currentIndex !== 'undefined') ? Number(currentIndex) : 0;
     const startEl = document.getElementById('startDate');
@@ -1864,17 +1864,49 @@ window.__XAU_SIM_BRIDGE__ = {
     if (!ses || typeof ses !== 'object') return;
     window.__IS_APPLYING_SESSION__ = true;
     try {
-      const initBal = Number(ses.initialBalance) || 10000;
-      const targetTrades = Array.isArray(ses.closedTrades) ? JSON.parse(JSON.stringify(ses.closedTrades)) : [];
-      const netPnl = targetTrades.reduce((acc, t) => acc + (Number(t.pnl ?? t.profit ?? 0) || 0), 0);
-      const exactBal = targetTrades.length ? (initBal + netPnl) : (Number(ses.balance) || initBal);
+      const initBal = Number(ses.initialBalance) || ((typeof INITIAL_BALANCE !== 'undefined') ? Number(INITIAL_BALANCE) : 10000);
+      const targetTrades = Array.isArray(ses.closedTrades) ? JSON.parse(JSON.stringify(ses.closedTrades)).filter((t) => t && typeof t === 'object' && !Array.isArray(t)) : [];
+      const netPnl = targetTrades.reduce((acc, t) => acc + (Number(t && (t.pnl ?? t.profit ?? 0)) || 0), 0);
+      const exactBal = targetTrades.length ? Number((initBal + netPnl).toFixed(2)) : ((ses.balance !== null && ses.balance !== undefined && ses.balance !== '' && Number.isFinite(Number(ses.balance))) ? Number(ses.balance) : initBal);
 
-      if (typeof initialBalance !== 'undefined') initialBalance = initBal;
+      // INITIAL_BALANCE adalah const; tidak diubah ulang
       if (typeof balance !== 'undefined') balance = exactBal;
 
       if (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) { closedTrades.length = 0; targetTrades.forEach((t) => closedTrades.push(t)); }
-    if (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory)) { equityHistory.length = 0; targetTrades.forEach((t) => equityHistory.push(t)); }
-    if (typeof stateHistoryStack !== 'undefined' && Array.isArray(stateHistoryStack)) { stateHistoryStack.length = 0; targetTrades.forEach((t) => stateHistoryStack.push(t)); }
+      const __eqCurve = [initBal];
+      let __runningEq = initBal;
+      const __toEqMs = (tr) => {
+        const raw = tr && (tr.closeTime ?? tr.closedAt ?? tr.exitTime ?? tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp);
+        if (typeof raw === 'number' && Number.isFinite(raw)) return raw < 1e12 ? raw * 1000 : raw;
+        if (typeof raw === 'string') { const p = Date.parse(raw); if (Number.isFinite(p)) return p; }
+        return null;
+      };
+      const __eqTrades = targetTrades.slice();
+      const __tFirst = __eqTrades.length > 1 ? __toEqMs(__eqTrades[0]) : null;
+      const __tLast = __eqTrades.length > 1 ? __toEqMs(__eqTrades[__eqTrades.length - 1]) : null;
+      if (__tFirst !== null && __tLast !== null && __tFirst !== __tLast) {
+        __eqTrades.sort((a, b) => {
+          const ta = __toEqMs(a), tb = __toEqMs(b);
+          if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+          return 0;
+        });
+      } else if (__eqTrades.length > 1) {
+        __eqTrades.reverse();
+      }
+      __eqTrades.forEach((t) => {
+        __runningEq += (Number(t && (t.pnl ?? t.profit ?? 0)) || 0);
+        __eqCurve.push(Number(__runningEq.toFixed(2)));
+      });
+      if (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory)) {
+        equityHistory.length = 0;
+        __eqCurve.forEach((v) => equityHistory.push(v));
+      }
+      if (typeof peakEquity !== 'undefined') {
+        let __maxEq = initBal;
+        for (let __i = 0; __i < __eqCurve.length; __i++) { if (__eqCurve[__i] > __maxEq) __maxEq = __eqCurve[__i]; }
+        peakEquity = __maxEq;
+      }
+      if (typeof stateHistoryStack !== 'undefined' && Array.isArray(stateHistoryStack)) { stateHistoryStack.length = 0; }
 
       if (typeof openPositions !== 'undefined' && Array.isArray(openPositions)) {
         openPositions.length = 0;
@@ -1887,7 +1919,7 @@ window.__XAU_SIM_BRIDGE__ = {
       try {
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && /journal|closed.?trade|trade.?history/i.test(k) && k !== 'xau_replay_isolated_sessions_v1') {
+          if (k && /journal|closed.?trade|trade.?history/i.test(k) && k !== 'auto_bt_xau_replay_isolated_sessions_v1' && k !== 'xau_replay_isolated_sessions_v1') {
             localStorage.setItem(k, JSON.stringify(targetTrades));
           }
         }
@@ -1958,8 +1990,8 @@ window.__XAU_SIM_BRIDGE__ = {
 
   function getCoreInitBal() {
     try {
-      if (true && typeof initialBalance !== 'undefined') {
-        return Number(initialBalance) || 10000;
+      if (typeof INITIAL_BALANCE !== 'undefined') {
+        return Number(INITIAL_BALANCE) || 10000;
       }
     } catch (_) {}
     return 10000;
@@ -2111,7 +2143,7 @@ window.__XAU_SIM_BRIDGE__ = {
       // Bersihkan juga key legacy localStorage yang menyimpan array trade korup
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (!k || k === 'xau_replay_isolated_sessions_v1') continue;
+        if (!k || k === 'auto_bt_xau_replay_isolated_sessions_v1' || k === 'xau_replay_isolated_sessions_v1') continue;
         if (/trade|journal/i.test(k)) {
           try {
             const parsed = JSON.parse(localStorage.getItem(k) || 'null');
@@ -2224,7 +2256,7 @@ window.__XAU_SIM_BRIDGE__ = {
         }
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && /journal|closed.?trade|trade.?history/i.test(k) && k !== 'xau_replay_isolated_sessions_v1') {
+          if (k && /journal|closed.?trade|trade.?history/i.test(k) && k !== 'auto_bt_xau_replay_isolated_sessions_v1' && k !== 'xau_replay_isolated_sessions_v1') {
             localStorage.setItem(k, '[]');
           }
         }
@@ -2232,17 +2264,40 @@ window.__XAU_SIM_BRIDGE__ = {
 
       // 3. Kosongkan IndexedDB vault agar data lama tidak dipulihkan otomatis
       try {
-        const req = indexedDB.open('xau_journal_immutable_vault_v1');
-        req.onsuccess = function (e) {
-          try {
+        const __vaultActiveId = localStorage.getItem('auto_bt_xau_replay_active_session_id_v1');
+        if (__vaultActiveId) {
+          const req = indexedDB.open('xau_immutable_trade_vault_v1', 1);
+          req.onupgradeneeded = function (e) {
             const db = e.target.result;
-            const stores = Array.from(db.objectStoreNames);
-            if (stores.length > 0) {
-              const tx = db.transaction(stores, 'readwrite');
-              stores.forEach((st) => tx.objectStore(st).clear());
+            if (!db.objectStoreNames.contains('trades_archive')) {
+              db.createObjectStore('trades_archive', { keyPath: 'uid' });
             }
-          } catch (_) {}
-        };
+          };
+          req.onsuccess = function (e) {
+            try {
+              const db = e.target.result;
+              db.onversionchange = () => db.close();
+              const stores = Array.from(db.objectStoreNames);
+              if (!stores.length) { db.close(); return; }
+              const tx = db.transaction(stores, 'readwrite');
+              stores.forEach((st) => {
+                const cursorReq = tx.objectStore(st).openCursor();
+                cursorReq.onsuccess = (ev) => {
+                  const cursor = ev.target.result;
+                  if (!cursor) return;
+                  const val = cursor.value;
+                  const matchField = val && typeof val === 'object' && val.sessionId === __vaultActiveId;
+                  const matchKey = String(cursor.key || '').startsWith(__vaultActiveId + '|');
+                  if (matchField || matchKey) cursor.delete();
+                  cursor.continue();
+                };
+              });
+              tx.oncomplete = () => db.close();
+              tx.onerror = () => db.close();
+              tx.onabort = () => db.close();
+            } catch (_) {}
+          };
+        }
       } catch (_) {}
 
       // 4. Perbarui label dropdown sesi menjadi (0 Trade)
@@ -2449,5 +2504,29 @@ window.__XAU_SIM_BRIDGE__ = {
     }
   }
 
-  setInterval(injectFull2010To2026ModalUI, 160);
+  (function observeCalendarInjector() {
+    let timer = null;
+    let running = false;
+    const obs = new MutationObserver(() => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; exec(); }, 120);
+    });
+    function exec() {
+      if (running) return;
+      running = true;
+      try { injectFull2010To2026ModalUI(); } catch (_) {} finally {
+        obs.takeRecords();
+        running = false;
+      }
+    }
+    if (document.body) {
+      obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+    } else {
+      document.addEventListener('DOMContentLoaded', () => {
+        obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+        exec();
+      }, { once: true });
+    }
+    exec();
+  })();
 })();

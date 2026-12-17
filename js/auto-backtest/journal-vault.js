@@ -110,8 +110,9 @@
     let recovered = [];
     const records = await readAllVaultRecords();
     if (records.length) {
-      const forThisSes = records.filter((r) => r.sessionId === targetSes?.id);
-      const chosen = forThisSes.length ? forThisSes : records;
+      const chosen = targetSes?.id
+        ? records.filter((r) => r.sessionId === targetSes.id)
+        : records.filter((r) => r.sessionId === 'default' || !r.sessionId);
       recovered = chosen.map((r) => r.trade);
     }
 
@@ -119,7 +120,7 @@
     if (!recovered.length) {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (!k || k.startsWith('xau_replay_isolated_')) continue;
+        if (!k || k.startsWith('auto_bt_xau_replay_isolated_') || k.startsWith('auto_bt_xau_replay_sessions_backup_') || k.startsWith('xau_replay_')) continue;
         try {
           const parsed = JSON.parse(localStorage.getItem(k) || 'null');
           if (Array.isArray(parsed) && parsed.length && parsed[0] && ('pnl' in parsed[0] || 'profit' in parsed[0] || 'entryPrice' in parsed[0])) {

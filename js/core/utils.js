@@ -13,7 +13,7 @@ export function esc(s) {
 export function renderMarkdown(raw) {
   let s = esc(raw);
   s = s.replace(/\*\*([^*\n]{1,300})\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\*([^*\\n]{1,200})\*/g, '<em>$1</em>');
+  s = s.replace(/\*([^*\n]{1,200})\*/g, '<em>$1</em>');
   s = s.replace(/^### (.+)$/gm, '<h3 class="text-sky-400 font-bold mt-2 mb-1">$1</h3>');
   s = s.replace(/^[-•] (.+)$/gm, '<li>$1</li>');
   s = s.replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>');
