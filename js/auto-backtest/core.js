@@ -32,7 +32,7 @@ function __dedupeMacroEventsList(list) {
       try {
         return new Intl.DateTimeFormat('en-GB', {
           timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false
-        }).format(new Date(ts * 1000));
+        }).format(new Date((Number.isFinite(Number(ts)) && Number(ts) > 0 && Number(ts) < 4102444800 ? Number(ts) : 0) * 1000));
       } catch (_) {}
     }
     return '';
@@ -181,14 +181,14 @@ const INITIAL_BALANCE = 10000;
       grid: { vertLines: { color: 'rgba(148,163,184,0.08)' }, horzLines: { color: 'rgba(148,163,184,0.08)' } },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
       localization: {
-        timeFormatter: (unixSec) => wibCrosshairFmt.format(new Date(unixSec * 1000)).replace(',', '') + ' WIB'
+        timeFormatter: (unixSec) => ((Number.isFinite(Number(unixSec)) && Number(unixSec) > 0 && Number(unixSec) < 4102444800) ? wibCrosshairFmt.format(new Date(Number(unixSec) * 1000)) : '-').replace(',', '') + ' WIB'
       },
       rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
       timeScale: {
         borderColor: 'rgba(148,163,184,0.2)',
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: (unixSec) => wibTickFmt.format(new Date(unixSec * 1000)).replace(',', '')
+        tickMarkFormatter: (unixSec) => ((Number.isFinite(Number(unixSec)) && Number(unixSec) > 0 && Number(unixSec) < 4102444800) ? wibTickFmt.format(new Date(Number(unixSec) * 1000)) : '-').replace(',', '')
       }
     });
 
@@ -498,7 +498,11 @@ const INITIAL_BALANCE = 10000;
     // --- Recursive Payload Collector & Normalization ---
     function toUnixSec(val) {
       if (val == null) return 0;
-      if (typeof val === 'number') return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+      if (typeof val === 'number') {
+        if (!Number.isFinite(val) || val <= 0) return 0;
+        const sec = val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+        return sec > 0 && sec < 4102444800 ? sec : 0;
+      }
       if (typeof val === 'object' && val.year && val.month && val.day) {
         return Math.floor(Date.UTC(val.year, val.month - 1, val.day) / 1000);
       }
@@ -553,7 +557,7 @@ const INITIAL_BALANCE = 10000;
         if (Number.isFinite(p)) t = Math.floor(p / 1000);
       }
       const title = ev.title ?? ev.indicator ?? ev.event ?? ev.newsName ?? ev.news ?? ev.name;
-      if (!t || !title) return null;
+      if (!Number.isFinite(t) || t <= 0 || t >= 4102444800 || !title) return null;
       const chkAct = String(ev.actualStr ?? ev.actual ?? '').trim();
       const chkFc = String(ev.forecastStr ?? ev.forecast ?? ev.consensus ?? '').trim();
       const chkPrev = String(ev.previousStr ?? ev.previous ?? '').trim();
@@ -609,25 +613,30 @@ const INITIAL_BALANCE = 10000;
     }
 
     function formatWib(unixSec) {
+      const s = Number(unixSec);
+      if (!Number.isFinite(s) || s <= 0 || s >= 4102444800) return '-';
       return new Intl.DateTimeFormat('sv-SE', {
         timeZone: 'Asia/Jakarta',
         year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit'
-      }).format(new Date(unixSec * 1000)) + ' WIB';
+      }).format(new Date(s * 1000)) + ' WIB';
     }
 
     function formatShortDateWib(unixSec) {
+      const s = Number(unixSec);
+      if (!Number.isFinite(s) || s <= 0 || s >= 4102444800) return '-';
       return new Intl.DateTimeFormat('id-ID', {
         timeZone: 'Asia/Jakarta',
         day: '2-digit', month: 'short', year: 'numeric',
         hour: '2-digit', minute: '2-digit'
-      }).format(new Date(unixSec * 1000));
+      }).format(new Date(s * 1000));
     }
 
     function getMarketSessionWib(unixSec) {
-      const h = Number(new Intl.DateTimeFormat('en-GB', {
+      const s = Number(unixSec);
+      const h = (!Number.isFinite(s) || s <= 0 || s >= 4102444800) ? 0 : Number(new Intl.DateTimeFormat('en-GB', {
         timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false
-      }).format(new Date(unixSec * 1000)));
+      }).format(new Date(s * 1000)));
       if (h >= 19 && h <= 23) return '🔥 LONDON–NY OVERLAP';
       if (h >= 14 && h < 19) return '🇬🇧 SESI LONDON';
       if (h >= 0 && h < 4) return '🇺🇸 SESI NEW YORK';
@@ -712,6 +721,10 @@ const INITIAL_BALANCE = 10000;
 
       const startSec = Math.floor(Date.parse(`${appliedStartIso}T00:00:00+07:00`) / 1000);
       const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59+07:00`) / 1000);
+      if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec > endSec) {
+        showToast('Rentang tanggal tidak valid.', true);
+        return;
+      }
 
       allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
       populateMacroEventsUI();
@@ -838,18 +851,64 @@ const INITIAL_BALANCE = 10000;
         }
         rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
 
+        const canonCat = (ev) => {
+          const c = String(ev?.code || ev?.category || '').toUpperCase().trim();
+          if (c === 'RATE' || c === 'FOMC' || c === 'FED' || c === 'BUNGA') return 'FOMC';
+          const s = `${ev?.code || ''} ${ev?.category || ''} ${ev?.indicator || ''} ${ev?.event || ''} ${ev?.title || ''}`.toUpperCase();
+          if (/\bNFP\b|NON-FARM|NONFARM/.test(s)) return 'NFP';
+          if (/\bCPI\b|CONSUMER PRICE/.test(s)) return 'CPI';
+          if (/\bFOMC\b|FEDERAL FUNDS|FED FUNDS|FED RATE|INTEREST RATE|SUKU BUNGA|\bBUNGA\b|MONETARY POLICY|\bFFR\b/.test(s)) return 'FOMC';
+          return c || 'OTHER';
+        };
+        const fixNfp2020Label = (ev) => {
+          if (!ev || canonCat(ev) !== 'NFP') return ev;
+          const dWib = new Intl.DateTimeFormat('sv-SE', {
+            timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+          }).format(new Date(Number(ev.time) * 1000));
+          if (dWib === '2020-05-08') {
+            if (String(ev.actual || '').trim() === '-21K') ev.actual = '-20537K';
+            if (String(ev.forecast || '').trim() === '-22K') ev.forecast = '-22000K';
+            if ('actualStr' in ev && String(ev.actualStr || '').trim() === '-21K') ev.actualStr = '-20537K';
+            if ('forecastStr' in ev && String(ev.forecastStr || '').trim() === '-22K') ev.forecastStr = '-22000K';
+          } else if (dWib === '2020-06-05') {
+            if (String(ev.previous || '').trim() === '-21K') ev.previous = '-20687K';
+            if ('previousStr' in ev && String(ev.previousStr || '').trim() === '-21K') ev.previousStr = '-20687K';
+          }
+          return ev;
+        };
         const eMap = new Map();
-        const combinedEvents = [
-          ...(Array.isArray(newsJson.events) ? newsJson.events : []),
+        const acceptedEvents = [];
+        const hasNearbySameCat = (cand, windowSec) => {
+          const cat = canonCat(cand);
+          return acceptedEvents.some((ex) => canonCat(ex) === cat && Math.abs(Number(ex.time) - Number(cand.time)) <= windowSec);
+        };
+        const primaryEvents = Array.isArray(newsJson.events) ? newsJson.events : [];
+        const secondaryEvents = [
           ...stratEvents,
           ...histEvents,
           ...(Array.isArray(histJson) ? histJson : [])
         ];
-        for (const rawEv of combinedEvents) {
+        for (const rawEv of primaryEvents) {
           const norm = normalizeEventClient(rawEv);
-          if (norm) eMap.set(`${norm.time}-${norm.category}`, norm);
+          if (!norm || !Number.isFinite(Number(norm.time)) || Number(norm.time) <= 0 || Number(norm.time) >= 4102444800) continue;
+          fixNfp2020Label(norm);
+          const key = `${norm.time}-${canonCat(norm)}`;
+          if (!eMap.has(key) && !hasNearbySameCat(norm, 172800)) {
+            eMap.set(key, norm);
+            acceptedEvents.push(norm);
+          }
         }
-        rawArchiveEvents = __dedupeMacroEventsList(Array.from(eMap.values()).filter((e) => e && Number.isFinite(Number(e.time)) && Number(e.time) > 0)).sort((a, b) => Number(a.time) - Number(b.time));
+        for (const rawEv of secondaryEvents) {
+          const norm = normalizeEventClient(rawEv);
+          if (!norm || !Number.isFinite(Number(norm.time)) || Number(norm.time) <= 0 || Number(norm.time) >= 4102444800) continue;
+          fixNfp2020Label(norm);
+          const key = `${norm.time}-${canonCat(norm)}`;
+          if (!eMap.has(key) && !hasNearbySameCat(norm, 345600)) {
+            eMap.set(key, norm);
+            acceptedEvents.push(norm);
+          }
+        }
+        rawArchiveEvents = __dedupeMacroEventsList(acceptedEvents.filter((e) => e && Number.isFinite(Number(e.time)) && Number(e.time) > 0 && Number(e.time) < 4102444800)).sort((a, b) => Number(a.time) - Number(b.time));
 
         applySelectedDateRange(true);
 
@@ -1147,7 +1206,7 @@ const INITIAL_BALANCE = 10000;
         timeZone: 'Asia/Jakarta',
         month: 'short', day: '2-digit', year: 'numeric',
         hour: '2-digit', minute: '2-digit', hour12: false
-      }).format(new Date(unixSec * 1000));
+      }).format(new Date((Number.isFinite(Number(unixSec)) && Number(unixSec) > 0 && Number(unixSec) < 4102444800 ? Number(unixSec) : 0) * 1000));
     }
 
     function openTvNewsCard(eventsGroup, jumpTime = null) {
@@ -1203,10 +1262,14 @@ const INITIAL_BALANCE = 10000;
 
       // Kelompokkan berita ke candle H4 pemilik rentang waktu rilis [c.time, c.time + 14400)
       const buckets = new Map();
+      const seenPinKeys = new Set();
       for (const ev of revealed) {
         let barIdx = findCandleIndexForEvent(visible, ev.time);
         if (barIdx < 0) barIdx = visible.length - 1;
         const barTime = visible[barIdx].time;
+        const pinKey = `${barTime}|${String(ev.category || '').toUpperCase()}`;
+        if (seenPinKeys.has(pinKey)) continue;
+        seenPinKeys.add(pinKey);
         if (!buckets.has(barTime)) buckets.set(barTime, []);
         buckets.get(barTime).push(ev);
       }
@@ -1252,17 +1315,22 @@ const INITIAL_BALANCE = 10000;
 
       const candleEndLimit = currentCandle.time + 14400;
       const revealedEvents = allEvents.filter((e) => e.time <= currentCandle.time);
-      const markers = revealedEvents.slice(-30).map((e) => {
+      const seenMarkerKeys = new Set();
+      const markers = [];
+      for (const e of revealedEvents.slice(-30)) {
         const bIdx = findCandleIndexForEvent(visible, e.time);
         const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
-        return {
+        const mKey = `${snapTime}|${String(e.category || '').toUpperCase()}`;
+        if (seenMarkerKeys.has(mKey)) continue;
+        seenMarkerKeys.add(mKey);
+        markers.push({
           time: snapTime,
           position: 'aboveBar',
           color: '#f59e0b',
           shape: 'arrowDown',
           text: e.actual && e.actual !== '-' ? `${e.category} (${e.actual})` : e.category
-        };
-      });
+        });
+      }
       candleSeries.setMarkers(markers);
 
       if (!isLiveMode) {
@@ -1512,6 +1580,34 @@ const INITIAL_BALANCE = 10000;
       const calcLot = Math.max(0.01, Number((riskUsd / (slPips * PIP_VALUE_PER_LOT)).toFixed(2)));
       document.getElementById('lotInput').value = calcLot;
       showToast(`Auto 1% Risk ($${riskUsd.toFixed(0)}): ${calcLot} lot`);
+    };
+
+    window.__REPLAY_OPEN_POS_API__ = {
+      getAll: () => openPositions.map((p) => ({
+        id: p.id, side: p.side, lot: p.lot,
+        entryPrice: Number(p.entryPrice),
+        slPrice: Number(p.slPrice),
+        tpPrice: Number(p.tpPrice)
+      })),
+      moveToBe: (id) => {
+        const cur = allCandles[currentIndex];
+        const pos = openPositions.find((p) => p.id === id);
+        if (!cur || !pos) return false;
+        const entry = Number(pos.entryPrice);
+        const sl = Number(pos.slPrice);
+        if (!Number.isFinite(entry) || entry <= 0) return false;
+        const inProfit = pos.side === 'BUY' ? cur.close > entry : cur.close < entry;
+        const alreadyBe = pos.side === 'BUY'
+          ? (Number.isFinite(sl) && sl > 0 && sl >= entry - 0.05)
+          : (Number.isFinite(sl) && sl > 0 && sl <= entry + 0.05);
+        if (!inProfit || alreadyBe) return false;
+        pushStateSnapshot();
+        clearPriceLines(pos);
+        pos.slPrice = entry;
+        attachPriceLines(pos);
+        updateHudAndPositions(cur);
+        return true;
+      }
     };
 
     document.getElementById('beAllBtn').onclick = () => {

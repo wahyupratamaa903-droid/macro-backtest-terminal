@@ -300,6 +300,35 @@
 
   function triggerNativeBeIfEligible(currentBar) {
     if (!state.autoBe || !currentBar) return;
+    const api = window.__REPLAY_OPEN_POS_API__;
+    if (api && typeof api.getAll === 'function' && typeof api.moveToBe === 'function') {
+      const list = api.getAll();
+      if (!list.length) return;
+      const hi = Number(currentBar.high);
+      const lo = Number(currentBar.low);
+      const cl = Number(currentBar.close);
+      if (!Number.isFinite(hi) || !Number.isFinite(lo) || !Number.isFinite(cl)) return;
+      for (const p of list) {
+        const entry = Number(p.entryPrice);
+        const sl = Number(p.slPrice);
+        if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(sl) || sl <= 0) continue;
+        const dir = String(p.side || '').toUpperCase();
+        const riskDist = Math.abs(entry - sl);
+        if (riskDist < 0.05) continue;
+        if (dir === 'BUY') {
+          if (sl >= entry - 0.05) continue;
+          if (hi >= entry + riskDist && cl > entry && api.moveToBe(p.id)) {
+            logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: #${p.id} BUY SL -> ${entry.toFixed(2)}`);
+          }
+        } else if (dir === 'SELL') {
+          if (sl <= entry + 0.05) continue;
+          if (lo <= entry - riskDist && cl < entry && api.moveToBe(p.id)) {
+            logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: #${p.id} SELL SL -> ${entry.toFixed(2)}`);
+          }
+        }
+      }
+      return;
+    }
     const pos = getNativeOpenPositionsSummary();
     if (pos.count <= 0) return;
 
@@ -319,21 +348,22 @@
     const beBtn = document.getElementById('beAllBtn') || posItems[0];
     if (!beBtn || beBtn.disabled) return;
 
-    // Periksa teks posisi terbuka untuk entry price & SL price
+    // Periksa teks posisi terbuka untuk entry price & SL price (fallback jika API tidak tersedia)
     const allTexts = Array.from(document.querySelectorAll('div, span')).map((el) => el.textContent || '');
     for (const txt of allTexts) {
-      const m = txt.match(/\b(BUY|SELL)\b[^0-9]*(\d{3,4}\.\d{1,2})[\s\S]{0,80}?SL[:\s]*(\d{3,4}\.\d{1,2})/i);
+      const m = txt.match(/\b(BUY|SELL)\b(?:\s+\d+(?:\.\d+)?\s*(?:lot|lots)?)?[^0-9]{0,24}(\d{3,5}\.\d{1,2})[\s\S]{0,120}?SL[:\s]*(\d{3,5}\.\d{1,2})/i);
       if (m) {
         const dir = m[1].toUpperCase();
         const entry = Number(m[2]);
         const sl = Number(m[3]);
-        const alreadyBe = Math.abs(entry - sl) < 0.05;
+        const alreadyBe = dir === 'BUY'
+          ? (Number.isFinite(sl) && sl > 0 && sl >= entry - 0.05)
+          : (Number.isFinite(sl) && sl > 0 && sl <= entry + 0.05);
         if (alreadyBe) continue;
-
+        const riskDist = (Number.isFinite(sl) && sl > 0 && Math.abs(entry - sl) > 0.05) ? Math.abs(entry - sl) : targetDist;
         const reached1to1 = dir === 'BUY'
-          ? (Number(currentBar.high) >= entry + targetDist)
-          : (Number(currentBar.low) <= entry - targetDist);
-
+          ? (Number(currentBar.high) >= entry + riskDist && Number(currentBar.close) > entry)
+          : (Number(currentBar.low) <= entry - riskDist && Number(currentBar.close) < entry);
         if (reached1to1) {
           beBtn.click();
           logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: SL digeser ke Entry (${entry.toFixed(2)})`);
