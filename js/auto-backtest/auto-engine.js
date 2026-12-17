@@ -1017,12 +1017,16 @@
       const cb = document.getElementById('ap-toggle-enabled');
       if (cb) cb.checked = true;
 
+      window.__AP_STOP_AUTO_JUMP__ = stopAutoJumpIfActive;
       state.isAutoJumping = true;
       btn.textContent = '⏸ Hentikan Lompatan';
       let steps = 0;
       state.autoJumpTimer = setInterval(() => {
         steps++;
-        if (stepBtn.disabled || steps > 600) {
+        const bcText = document.getElementById('barCounter')?.textContent || '';
+        const bcMatch = bcText.match(/(\d+)\s*\/\s*(\d+)/);
+        const atRangeEnd = bcMatch && Number(bcMatch[2]) > 0 && Number(bcMatch[1]) >= Number(bcMatch[2]);
+        if (stepBtn.disabled || atRangeEnd || steps > 600) {
           stopAutoJumpIfActive();
           return;
         }

@@ -762,7 +762,7 @@ const INITIAL_BALANCE = 10000;
       openPositions = [];
       stateHistoryStack = [];
       rangeStartCursor = targetCursor;
-      if (jumpToStart) {
+      if (jumpToStart || !Number.isFinite(currentIndex) || currentIndex < 0 || currentIndex >= allCandles.length) {
         currentIndex = targetCursor;
       }
       renderReplayState(true);
@@ -1158,6 +1158,7 @@ const INITIAL_BALANCE = 10000;
       if (isLiveMode) stopLiveMode();
       if (currentIndex >= allCandles.length - 1) {
         stopPlayback();
+        if (typeof window.__AP_STOP_AUTO_JUMP__ === 'function') window.__AP_STOP_AUTO_JUMP__();
         showToast('Mencapai akhir rentang tanggal.');
         return;
       }
@@ -1307,6 +1308,9 @@ const INITIAL_BALANCE = 10000;
 
     function renderReplayState(fullSeriesReset = true) {
       if (!allCandles.length) return;
+      if (!Number.isFinite(currentIndex) || currentIndex < 0 || currentIndex >= allCandles.length) {
+        currentIndex = (Number.isFinite(rangeStartCursor) && rangeStartCursor >= 0 && rangeStartCursor < allCandles.length) ? rangeStartCursor : 0;
+      }
       const visible = allCandles.slice(0, currentIndex + 1);
       const currentCandle = visible[visible.length - 1];
       if (fullSeriesReset) {
@@ -1898,7 +1902,13 @@ window.__XAU_SIM_BRIDGE__ = {
         try { applySelectedDateRange(false); } catch (_) {}
       }
       if (typeof currentIndex !== 'undefined' && Number.isFinite(Number(ses.currentIndex)) && Number(ses.currentIndex) > 0) {
-        currentIndex = Number(ses.currentIndex);
+        {
+          const _rawIdx = Number(ses.currentIndex);
+          const _fallbackIdx = (Number.isFinite(rangeStartCursor) && rangeStartCursor >= 0 && rangeStartCursor < allCandles.length) ? rangeStartCursor : 0;
+          currentIndex = (allCandles.length > 0 && Number.isFinite(_rawIdx) && _rawIdx >= 0 && _rawIdx < allCandles.length)
+            ? Math.floor(_rawIdx)
+            : _fallbackIdx;
+        }
       }
 
       if (typeof hydratePersistentJournal === 'function') { try { hydratePersistentJournal(); } catch (_) {} }
