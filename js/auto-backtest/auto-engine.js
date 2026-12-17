@@ -587,8 +587,8 @@
     const list = Array.from(state.allCandlesMap.values()).sort((a, b) => a.time - b.time);
     const idx = list.findIndex((c) => c.time === normSec(newBar.time));
     // Candle yang baru saja selesai ditutup adalah candle tepat sebelum bar aktif saat ini
-    if (idx > 0) {
-      evaluateClosedCandle(list[idx - 1]);
+    if (idx >= 0) {
+      evaluateClosedCandle(list[idx]);
     }
   }
 
@@ -609,8 +609,8 @@
     }
 
     // Jika user melompat maju beberapa candle sekaligus (misal klik Next News), evaluasi candle tertutup yang terlewati
-    const startIdx = prevLen > 1 ? Math.max(0, prevLen - 1) : Math.max(0, curLen - 2);
-    for (let i = startIdx; i <= curLen - 2; i++) {
+    const startIdx = prevLen > 1 ? Math.max(0, prevLen - 1) : Math.max(0, curLen - 1);
+    for (let i = startIdx; i <= curLen - 1; i++) {
       const bar = visibleArr[i];
       if (bar && normSec(bar.time) > state.lastProcessedBarTime) {
         evaluateClosedCandle(bar);
@@ -1102,9 +1102,10 @@
         const activeSec = Math.floor(activeMs / 1000);
         const sorted = Array.from(state.allCandlesMap.values()).sort((a, b) => a.time - b.time);
         const idx = sorted.findIndex((c) => c.time >= activeSec);
-        if (idx > 0) {
-          const start = Math.max(0, idx - 6);
-          for (let j = start; j <= idx - 1; j++) {
+        if (idx >= 0) {
+          const endIdx = sorted[idx].time === activeSec ? idx : idx - 1;
+          const start = Math.max(0, endIdx - 6);
+          for (let j = start; j <= endIdx; j++) {
             if (sorted[j].time > state.lastProcessedBarTime) {
               evaluateClosedCandle(sorted[j]);
             }
