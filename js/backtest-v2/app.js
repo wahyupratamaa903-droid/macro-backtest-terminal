@@ -1,6 +1,8 @@
 (function () {
   'use strict';
 
+  const FORM_STORAGE_KEY = 'macroBacktestV2.form.v1';
+
   const TF_MAX_DAYS = {
     M1: 31,
     M5: 120,
@@ -11,11 +13,32 @@
     H4: 6600
   };
 
+  const PERSIST_VALUE_IDS = [
+    'pairSelect', 'tfSelect', 'startDate', 'endDate', 'catalystFilter',
+    'compareMode', 'initialBias', 'fallbackOnFlat', 'slPips', 'tpPips',
+    'beTriggerR', 'beOffsetPips', 'positionPolicy', 'intrabarMode',
+    'maxWaitBars', 'maxTradesPerMonth', 'emaPeriod', 'atrPeriod',
+    'minAtrPips', 'maxAtrPips', 'markerMode', 'replaySpeed'
+  ];
+
+  const PERSIST_CHECK_IDS = [
+    'autoBe', 'ignoreDoji', 'cancelOnNextNews', 'monthlyMajorityFilter',
+    'trendFilterEnabled', 'volatilityFilterEnabled', 'autoReplay'
+  ];
+
+  const SPEED_CONFIG = {
+    '1': { step: 1, ms: 550 },
+    '3': { step: 1, ms: 180 },
+    '8': { step: 2, ms: 120 },
+    '20': { step: 5, ms: 80 }
+  };
+
   const state = {
     lastResponse: null,
     candles: [],
     candleTimes: [],
     candleTimeSet: new Set(),
+    candleIndexMap: new Map(),
     filteredTrades: [],
     selectedTradeIdx: -1,
     priceLines: [],
@@ -24,7 +47,17 @@
     equityChart: null,
     equitySeries: null,
     isLoading: false,
-    isComparing: false
+    isComparing: false,
+    replay: {
+      timer: null,
+      playing: false,
+      isActive: false,
+      index: 0,
+      lastDrawnIdx: -1,
+      lastMarkerKey: '',
+      lastActiveKey: '',
+      tradesPrepared: []
+    }
   };
 
   const $ = (id) => document.getElementById(id);
@@ -60,6 +93,15 @@
     const d = new Date((Number(sec) + 7 * 3600) * 1000);
     const p = (n) => String(n).padStart(2, '0');
     return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+  }
+
+  function formatTickShort(t, tickMarkType) {
+    const s = fmtWib(t);
+    if (s === '-') return '';
+    if (tickMarkType === 0) return s.slice(0, 4);
+    if (tickMarkType === 1) return `${s.slice(5, 7)}/${s.slice(2, 4)}`;
+    if (tickMarkType === 2) return `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+    return s.slice(11, 16);
   }
 
   function fmtNum(v, digits = 1) {
@@ -103,6 +145,54 @@
     const el = $('statusBanner');
     el.className = 'status-banner' + (mode ? ` ${mode}` : '');
     el.innerHTML = msg;
+  }
+
+  function saveFormState() {
+    try {
+      const data = { values: {}, checks: {} };
+      PERSIST_VALUE_IDS.forEach((id) => {
+        const el = $(id);
+        if (el) data.values[id] = el.value;
+      });
+      PERSIST_CHECK_IDS.forEach((id) => {
+        const el = $(id);
+        if (el) data.checks[id] = el.checked;
+      });
+      localStorage.setItem(FORM_STORAGE_KEY, JSON.stringify(data));
+    } catch (_) {}
+  }
+
+  function restoreFormState() {
+    try {
+      const raw = localStorage.getItem(FORM_STORAGE_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (data && typeof data === 'object') {
+        if (data.values && typeof data.values === 'object') {
+          PERSIST_VALUE_IDS.forEach((id) => {
+            const el = $(id);
+            const val = data.values[id];
+            if (!el || val === undefined || val === null || val === '') return;
+            if (el.tagName === 'SELECT') {
+              const ok = Array.from(el.options).some((o) => o.value === String(val));
+              if (ok) el.value = String(val);
+            } else {
+              el.value = String(val);
+            }
+          });
+        }
+        if (data.checks && typeof data.checks === 'object') {
+          PERSIST_CHECK_IDS.forEach((id) => {
+            const el = $(id);
+            if (el && typeof data.checks[id] === 'boolean') {
+              el.checked = data.checks[id];
+            }
+          });
+        }
+        return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   function updateTfLimitHint(clampDates = false) {
@@ -235,7 +325,7 @@
         timeVisible: true,
         secondsVisible: false,
         borderColor: '#1e2d4a',
-        tickMarkFormatter: (t) => fmtWib(t).slice(2, 16)
+        tickMarkFormatter: formatTickShort
       },
       localization: {
         timeFormatter: (t) => `${fmtWib(t)} WIB`
@@ -290,6 +380,262 @@
       try { state.candleSeries.removePriceLine(pl); } catch (_) {}
     });
     state.priceLines = [];
+  }
+
+  function prepareReplayTrades(trades) {
+    return (trades || [])
+      .filter((tr) => tr.tradeStatus === 'EXECUTED')
+      .map((tr) => ({
+        tr,
+        entryTime: snapToCandleTime(tr.entryCandleTimeSec),
+        exitTime: tr.exitTimeSec ? snapToCandleTime(tr.exitTimeSec) : null,
+        beTime: tr.beTimeSec ? snapToCandleTime(tr.beTimeSec) : null
+      }))
+      .filter((x) => x.entryTime)
+      .sort((a, b) => a.entryTime - b.entryTime);
+  }
+
+  function buildMarkersForCutoff(maxTimeSec = Infinity) {
+    const mode = $('markerMode') ? $('markerMode').value : 'icons';
+    if (mode === 'off') return { markers: [], key: 'off' };
+    const isFull = mode === 'full';
+    const markers = [];
+    let entries = 0;
+    let exits = 0;
+
+    for (let i = 0; i < state.replay.tradesPrepared.length; i++) {
+      const { tr, entryTime, exitTime } = state.replay.tradesPrepared[i];
+      if (entryTime <= maxTimeSec) {
+        const isBuy = tr.effectiveBias === 'BUY';
+        markers.push({
+          time: entryTime,
+          position: isBuy ? 'belowBar' : 'aboveBar',
+          color: isBuy ? '#22c55e' : '#ef4444',
+          shape: isBuy ? 'arrowUp' : 'arrowDown',
+          text: isFull ? `${tr.code} ${isBuy ? 'B' : 'S'}` : ''
+        });
+        entries++;
+      }
+      if (exitTime && exitTime <= maxTimeSec && ['WIN', 'BE', 'LOSS'].includes(tr.outcome)) {
+        markers.push({
+          time: exitTime,
+          position: tr.effectiveBias === 'BUY' ? 'aboveBar' : 'belowBar',
+          color: tr.outcome === 'WIN' ? '#4ade80' : (tr.outcome === 'BE' ? '#fbbf24' : '#f87171'),
+          shape: 'circle',
+          text: isFull ? tr.outcome : ''
+        });
+        exits++;
+      }
+    }
+    markers.sort((a, b) => a.time - b.time);
+    return { markers, key: `${mode}|${entries}|${exits}` };
+  }
+
+  function stopReplay() {
+    if (state.replay.timer) {
+      clearTimeout(state.replay.timer);
+      state.replay.timer = null;
+    }
+    state.replay.playing = false;
+    const btn = $('replayPlayBtn');
+    if (btn) btn.textContent = '▶ Putar';
+  }
+
+  function drawActiveTradeLines(curTime, dec) {
+    let active = null;
+    for (let i = state.replay.tradesPrepared.length - 1; i >= 0; i--) {
+      const item = state.replay.tradesPrepared[i];
+      if (item.entryTime <= curTime && (!item.exitTime || item.exitTime > curTime)) {
+        active = item;
+        break;
+      }
+    }
+    const isBe = active && active.beTime && curTime >= active.beTime;
+    const key = active ? `${active.entryTime}|${isBe ? 1 : 0}` : 'NONE';
+    if (key === state.replay.lastActiveKey) return active;
+
+    state.replay.lastActiveKey = key;
+    clearPriceLines();
+    if (!active || !state.candleSeries) return active;
+
+    const tr = active.tr;
+    if (Number.isFinite(Number(tr.entryPrice))) {
+      state.priceLines.push(state.candleSeries.createPriceLine({
+        price: Number(tr.entryPrice),
+        color: '#38bdf8',
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: `ENTRY ${tr.effectiveBias}`
+      }));
+    }
+    const slVal = isBe ? Number(tr.slPrice ?? tr.entryPrice) : Number(tr.origSlPrice ?? tr.slPrice);
+    if (Number.isFinite(slVal)) {
+      state.priceLines.push(state.candleSeries.createPriceLine({
+        price: slVal,
+        color: isBe ? '#f59e0b' : '#ef4444',
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: isBe ? 'SL (BE)' : 'SL'
+      }));
+    }
+    if (Number.isFinite(Number(tr.tpPrice))) {
+      state.priceLines.push(state.candleSeries.createPriceLine({
+        price: Number(tr.tpPrice),
+        color: '#22c55e',
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: 'TP'
+      }));
+    }
+    return active;
+  }
+
+  function renderReplayAt(idx, { follow = true } = {}) {
+    if (!state.candleSeries || !state.candles.length) return;
+    const clamped = Math.max(0, Math.min(state.candles.length - 1, idx));
+    state.replay.index = clamped;
+    state.replay.isActive = true;
+
+    if (state.replay.lastDrawnIdx < 0 || clamped < state.replay.lastDrawnIdx || clamped - state.replay.lastDrawnIdx > 25) {
+      state.candleSeries.setData(state.candles.slice(0, clamped + 1));
+    } else {
+      for (let k = state.replay.lastDrawnIdx + 1; k <= clamped; k++) {
+        state.candleSeries.update(state.candles[k]);
+      }
+    }
+    state.replay.lastDrawnIdx = clamped;
+
+    const curBar = state.candles[clamped];
+    const curTime = curBar.time;
+    const dec = state.lastResponse?.summary?.decimals ?? 2;
+
+    const { markers, key } = buildMarkersForCutoff(curTime);
+    if (key !== state.replay.lastMarkerKey) {
+      state.candleSeries.setMarkers(markers);
+      state.replay.lastMarkerKey = key;
+    }
+
+    const active = drawActiveTradeLines(curTime, dec);
+
+    let wins = 0;
+    let be = 0;
+    let losses = 0;
+    let net = 0;
+    for (let i = 0; i < state.replay.tradesPrepared.length; i++) {
+      const { tr, exitTime } = state.replay.tradesPrepared[i];
+      if (exitTime && exitTime <= curTime && ['WIN', 'BE', 'LOSS'].includes(tr.outcome)) {
+        if (tr.outcome === 'WIN') wins++;
+        else if (tr.outcome === 'BE') be++;
+        else losses++;
+        net += Number(tr.pipsResult || 0);
+      }
+    }
+
+    const slider = $('replaySlider');
+    if (slider) {
+      slider.max = String(Math.max(0, state.candles.length - 1));
+      slider.value = String(clamped);
+    }
+
+    const activeTxt = active
+      ? ` | Posisi: ${active.tr.code} ${active.tr.effectiveBias} @ ${fmtPrice(active.tr.entryPrice, dec)}`
+      : '';
+    $('replayStatus').textContent =
+      `Bar ${clamped + 1}/${state.candles.length} • ${fmtWib(curTime)} WIB • ${fmtPrice(curBar.close, dec)} • ${wins}W/${be}B/${losses}L (${fmtPips(net)} pips)${activeTxt}`;
+
+    if (follow && state.priceChart) {
+      try {
+        state.priceChart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, clamped - 55),
+          to: clamped + 12
+        });
+      } catch (_) {}
+    }
+  }
+
+  function scheduleNextReplayTick() {
+    if (!state.replay.playing) return;
+    const speedKey = $('replaySpeed')?.value || '3';
+    const cfg = SPEED_CONFIG[speedKey] || SPEED_CONFIG['3'];
+    state.replay.timer = setTimeout(() => {
+      if (!state.replay.playing) return;
+      if (state.replay.index >= state.candles.length - 1) {
+        stopReplay();
+        $('replayStatus').textContent += ' • SELESAI';
+        return;
+      }
+      renderReplayAt(state.replay.index + cfg.step, { follow: true });
+      scheduleNextReplayTick();
+    }, cfg.ms);
+  }
+
+  function startReplay(fromIdx = null) {
+    if (!state.candles.length) {
+      $('replayStatus').textContent = 'Belum ada candle untuk diputar.';
+      return;
+    }
+    stopReplay();
+    const startIdx = fromIdx !== null
+      ? fromIdx
+      : (state.replay.isActive && state.replay.index < state.candles.length - 1
+          ? state.replay.index
+          : getFirstReplayStartIdx());
+    state.replay.lastDrawnIdx = -1;
+    state.replay.lastMarkerKey = '';
+    state.replay.lastActiveKey = '';
+    renderReplayAt(startIdx, { follow: true });
+    state.replay.playing = true;
+    $('replayPlayBtn').textContent = '⏸ Jeda';
+    scheduleNextReplayTick();
+  }
+
+  function getFirstReplayStartIdx() {
+    if (!state.replay.tradesPrepared.length) return 0;
+    const firstTime = state.replay.tradesPrepared[0].entryTime;
+    const idx = state.candleIndexMap.get(firstTime);
+    if (idx === undefined) return 0;
+    return Math.max(0, idx - 12);
+  }
+
+  function jumpToNextNewsReplay() {
+    if (!state.candles.length || !state.replay.tradesPrepared.length) return;
+    const curTime = state.replay.isActive ? state.candles[state.replay.index].time : -Infinity;
+    const nextItem = state.replay.tradesPrepared.find((x) => x.entryTime > curTime + 1)
+      || state.replay.tradesPrepared[0];
+    const idx = state.candleIndexMap.get(nextItem.entryTime);
+    if (idx === undefined) return;
+    const target = Math.max(0, idx - 6);
+    state.replay.lastDrawnIdx = -1;
+    state.replay.lastMarkerKey = '';
+    state.replay.lastActiveKey = '';
+    renderReplayAt(target, { follow: true });
+  }
+
+  function showFullChart() {
+    stopReplay();
+    state.replay.isActive = false;
+    state.replay.lastDrawnIdx = state.candles.length - 1;
+    state.replay.lastMarkerKey = '';
+    state.replay.lastActiveKey = '';
+    clearPriceLines();
+    if (!state.candleSeries || !state.priceChart) return;
+    state.candleSeries.setData(state.candles);
+    const { markers, key } = buildMarkersForCutoff(Infinity);
+    state.candleSeries.setMarkers(markers);
+    state.replay.lastMarkerKey = key;
+    state.priceChart.timeScale().fitContent();
+    const slider = $('replaySlider');
+    if (slider) {
+      slider.max = String(Math.max(0, state.candles.length - 1));
+      slider.value = slider.max;
+    }
+    const s = state.lastResponse?.summary;
+    $('replayStatus').textContent = state.candles.length
+      ? `Tampilan penuh: ${state.candles.length} bar${s ? ` • ${s.wins}W/${s.beCount}B/${s.losses}L (${fmtPips(s.netPips)} pips)` : ''}`
+      : 'Belum ada data candle.';
   }
 
   function renderSummary(s) {
@@ -352,53 +698,9 @@
     `).join('');
   }
 
-  function renderCharts(trades, summary) {
-    if (!state.candleSeries || !state.equitySeries) return;
-    clearPriceLines();
-
-    const dec = summary.decimals ?? 2;
-    const minMove = Number((1 / Math.pow(10, dec)).toFixed(dec));
-    state.candleSeries.applyOptions({
-      priceFormat: { type: 'price', precision: dec, minMove }
-    });
-
-    state.candleSeries.setData(state.candles);
-
-    // Markers (entry + exit) strictly ascending by bar timestamp
-    const markers = [];
-    for (let i = 0; i < trades.length; i++) {
-      const tr = trades[i];
-      if (tr.tradeStatus !== 'EXECUTED') continue;
-      const eTime = snapToCandleTime(tr.entryCandleTimeSec);
-      if (eTime) {
-        const isBuy = tr.effectiveBias === 'BUY';
-        markers.push({
-          time: eTime,
-          position: isBuy ? 'belowBar' : 'aboveBar',
-          color: isBuy ? '#22c55e' : '#ef4444',
-          shape: isBuy ? 'arrowUp' : 'arrowDown',
-          text: `${tr.code} ${isBuy ? 'B' : 'S'}`
-        });
-      }
-      if (tr.exitTimeSec && ['WIN', 'BE', 'LOSS'].includes(tr.outcome)) {
-        const xTime = snapToCandleTime(tr.exitTimeSec);
-        if (xTime) {
-          markers.push({
-            time: xTime,
-            position: tr.effectiveBias === 'BUY' ? 'aboveBar' : 'belowBar',
-            color: tr.outcome === 'WIN' ? '#4ade80' : (tr.outcome === 'BE' ? '#fbbf24' : '#f87171'),
-            shape: 'circle',
-            text: tr.outcome
-          });
-        }
-      }
-    }
-    markers.sort((a, b) => a.time - b.time);
-    state.candleSeries.setMarkers(markers);
-    state.priceChart.timeScale().fitContent();
-
-    // Equity curve cumulative realized net pips (deduplicated strictly ascending)
-    const closed = trades
+  function renderEquityChart(trades) {
+    if (!state.equitySeries || !state.equityChart) return;
+    const closed = (trades || [])
       .filter((t) => t.tradeStatus === 'EXECUTED' && ['WIN', 'BE', 'LOSS'].includes(t.outcome) && Number.isFinite(Number(t.exitTimeSec)))
       .sort((a, b) => Number(a.exitTimeSec) - Number(b.exitTimeSec));
 
@@ -546,6 +848,9 @@
     const resp = state.lastResponse;
     if (!tr || !resp || !state.priceChart || !state.candleSeries) return;
 
+    // Pastikan seluruh candle tampil dan replay dijeda saat fokus ke baris transaksi
+    showFullChart();
+
     state.selectedTradeIdx = idx;
     document.querySelectorAll('#tradesBody tr.selected-row').forEach((el) => el.classList.remove('selected-row'));
     const rowEl = document.querySelector(`#tradesBody tr[data-idx="${idx}"]`);
@@ -596,10 +901,12 @@
     if (focusStart && state.candleTimes.length) {
       const i0 = Math.max(0, state.candleTimes.indexOf(focusStart) - 18);
       const i1 = Math.min(state.candleTimes.length - 1, Math.max(i0 + 30, (focusEnd ? state.candleTimes.indexOf(focusEnd) : i0) + 18));
-      state.priceChart.timeScale().setVisibleRange({
-        from: state.candleTimes[i0],
-        to: state.candleTimes[i1]
-      });
+      try {
+        state.priceChart.timeScale().setVisibleRange({
+          from: state.candleTimes[i0],
+          to: state.candleTimes[i1]
+        });
+      } catch (_) {}
     }
 
     const pnlText = tr.tradeStatus === 'EXECUTED'
@@ -611,6 +918,8 @@
 
   async function runBacktest() {
     if (state.isLoading) return;
+    stopReplay();
+    saveFormState();
     updateTfLimitHint(false);
 
     const tf = $('tfSelect').value;
@@ -645,12 +954,28 @@
       state.candles = normalizeCandles(data.chartCandles, data.candlesFormat);
       state.candleTimes = state.candles.map((c) => c.time);
       state.candleTimeSet = new Set(state.candleTimes);
+      state.candleIndexMap = new Map(state.candleTimes.map((t, i) => [t, i]));
+      state.replay.tradesPrepared = prepareReplayTrades(data.trades || []);
+
+      const dec = data.summary?.decimals ?? 2;
+      const minMove = Number((1 / Math.pow(10, dec)).toFixed(dec));
+      if (state.candleSeries) {
+        state.candleSeries.applyOptions({
+          priceFormat: { type: 'price', precision: dec, minMove }
+        });
+      }
 
       renderSummary(data.summary);
-      renderCharts(data.trades || [], data.summary);
+      renderEquityChart(data.trades || []);
       renderYearlyTable(data.yearlyBreakdown || []);
       renderCatalystTable(data.byCatalyst || []);
       applyTradeFilters();
+
+      if ($('autoReplay').checked && state.candles.length > 0) {
+        startReplay(getFirstReplayStartIdx());
+      } else {
+        showFullChart();
+      }
 
       $('selectedTradeInfo').textContent = 'Klik salah satu baris di tab Daftar Transaksi untuk menyorot level Entry / SL / TP pada chart.';
 
@@ -787,25 +1112,53 @@
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
   }
 
-  function wireEvents() {
-    $('pairSelect').addEventListener('change', () => {
-      const pair = $('pairSelect').value;
-      if (pair === 'EURUSD') {
-        $('slPips').value = '25';
-        $('tpPips').value = '50';
-      } else {
-        $('slPips').value = '250';
-        $('tpPips').value = '500';
-      }
-    });
+  function refreshMarkersOnly() {
+    if (!state.candleSeries || !state.candles.length) return;
+    const cutoff = state.replay.isActive ? state.candles[state.replay.index].time : Infinity;
+    const { markers, key } = buildMarkersForCutoff(cutoff);
+    state.candleSeries.setMarkers(markers);
+    state.replay.lastMarkerKey = key;
+  }
 
-    $('tfSelect').addEventListener('change', () => updateTfLimitHint(true));
-    $('startDate').addEventListener('change', () => updateTfLimitHint(false));
-    $('endDate').addEventListener('change', () => updateTfLimitHint(false));
+  function wireEvents() {
+    [...PERSIST_VALUE_IDS, ...PERSIST_CHECK_IDS].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        if (id === 'pairSelect') {
+          if (el.value === 'EURUSD') {
+            $('slPips').value = '25';
+            $('tpPips').value = '50';
+          } else {
+            $('slPips').value = '250';
+            $('tpPips').value = '500';
+          }
+        } else if (id === 'tfSelect') {
+          updateTfLimitHint(true);
+        } else if (id === 'startDate' || id === 'endDate') {
+          updateTfLimitHint(false);
+        } else if (id === 'markerMode') {
+          refreshMarkersOnly();
+        }
+        saveFormState();
+      });
+    });
 
     $('runBtn').addEventListener('click', runBacktest);
     $('compareBtn').addEventListener('click', runCompareLab);
     $('exportCsvBtn').addEventListener('click', exportCsv);
+
+    $('replayPlayBtn').addEventListener('click', () => {
+      if (state.replay.playing) stopReplay();
+      else startReplay();
+    });
+    $('replayNextNewsBtn').addEventListener('click', jumpToNextNewsReplay);
+    $('replayFullBtn').addEventListener('click', showFullChart);
+    $('replaySlider').addEventListener('input', (e) => {
+      if (!state.candles.length) return;
+      stopReplay();
+      renderReplayAt(Number(e.target.value), { follow: true });
+    });
 
     $('filterOutcome').addEventListener('change', applyTradeFilters);
     $('filterCat').addEventListener('change', applyTradeFilters);
@@ -834,6 +1187,7 @@
         else if (key === '2020') $('startDate').value = '2020-01-01';
         else if (key === '2010') $('startDate').value = '2010-01-01';
         updateTfLimitHint(true);
+        saveFormState();
       });
     });
 
@@ -861,14 +1215,18 @@
           $('emaPeriod').value = '200';
           $('positionPolicy').value = 'ALLOW_ALL';
         }
+        saveFormState();
       });
     });
   }
 
   function boot() {
-    $('endDate').value = todayIsoUtc();
-    $('startDate').value = '2020-01-01';
-    updateTfLimitHint(true);
+    const restored = restoreFormState();
+    if (!restored) {
+      $('endDate').value = todayIsoUtc();
+      $('startDate').value = '2020-01-01';
+    }
+    updateTfLimitHint(false);
     initCharts();
     wireEvents();
     runBacktest();

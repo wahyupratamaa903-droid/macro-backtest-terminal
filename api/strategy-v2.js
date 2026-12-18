@@ -32,7 +32,6 @@ export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method tidak diizinkan' });
   }
-  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
 
   try {
     const body = req.method === 'POST'
@@ -84,7 +83,7 @@ export default async function handler(req, res) {
     const newsWarmupStartYear = Math.max(2008, startYear - 1);
     const [ffSettled, tvResult, priceData] = await Promise.all([
       fetchForexFactoryEvents(newsWarmupStartYear, endYear).catch(() => []),
-      fetchTradingViewRangeV2(newsWarmupStartYear, endYear, { concurrency: 6, retries: 2 }),
+      fetchTradingViewRangeV2(newsWarmupStartYear, endYear, { concurrency: 3, retries: 4 }),
       fetchMarketCandlesV2({
         instrument: inst.code,
         timeframe: tf.code,
@@ -98,7 +97,8 @@ export default async function handler(req, res) {
     const combinedEvents = [...ffEvents, ...tvEvents];
     const warnings = [...(priceData.warnings || [])];
     if (tvResult.failedWindows.length > 0) {
-      warnings.push(`TradingView gagal memuat ${tvResult.failedWindows.length}/${tvResult.totalWindows} jendela kalender.`);
+      const sample = tvResult.failedWindows.slice(0, 3).map((w) => (typeof w === 'string' ? w : JSON.stringify(w))).join(', ');
+      warnings.push(`TradingView gagal memuat ${tvResult.failedWindows.length}/${tvResult.totalWindows} jendela kalender (${sample}).`);
     }
 
     const userConfig = {
@@ -163,6 +163,11 @@ export default async function handler(req, res) {
       tvEvents.length ? `TradingView(${tvEvents.length})` : null
     ].filter(Boolean).join(' + ') || 'Tidak ada';
 
+    if (warnings.length === 0) {
+      res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+    } else {
+      res.setHeader('Cache-Control', 'no-store');
+    }
     return res.status(200).json({
       ok: true,
       version: 'v2',
