@@ -9,7 +9,11 @@
     autoBe: true,
     floatingMode: 'SMART_SAME_BE', // SMART_SAME_BE | STRICT_SINGLE | UNLIMITED_STACK
     maxWaitBars: 0,                // 0 = Tanpa Batas Kadaluarsa
-    ignoreDoji: false,             // false = standard close, true = abaikan candle Open == Close
+    ignoreDoji: true,              // true = lewati Doji tanpa makan batas waktu
+    pipSize: 0.1,
+    decimals: 2,
+    barSec: 14400,
+    lastSeriesEventAt: 0,
     catalystFilter: 'ALL',         // ALL | NFP | CPI | FOMC
     initialBias: 'BUY',
 
@@ -42,6 +46,29 @@
     return null;
   }
 
+  function detectMarketMeta() {
+    if (state.allCandlesMap.size < 2) return;
+    const sorted = Array.from(state.allCandlesMap.values()).sort((a, b) => a.time - b.time);
+    const tail = sorted.slice(-120);
+    const closes = tail.map((b) => b.close).filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+    if (closes.length) {
+      const medPrice = closes[Math.floor(closes.length / 2)];
+      if (medPrice < 20) { state.pipSize = 0.0001; state.decimals = 5; }
+      else { state.pipSize = 0.1; state.decimals = 2; }
+    }
+    const diffs = [];
+    for (let i = 1; i < tail.length; i++) {
+      const d = tail[i].time - tail[i - 1].time;
+      if (d > 0 && d <= 86400) diffs.push(d);
+    }
+    if (diffs.length) {
+      diffs.sort((a, b) => a - b);
+      const medDiff = diffs[Math.floor(diffs.length / 2)];
+      const known = [60, 300, 900, 1800, 3600, 7200, 14400, 86400];
+      state.barSec = known.reduce((best, cur) => (Math.abs(cur - medDiff) < Math.abs(best - medDiff) ? cur : best), 14400);
+    }
+  }
+
   function ingestCandles(arr) {
     if (!Array.isArray(arr) || !arr.length) return;
     for (let i = 0; i < arr.length; i++) {
@@ -67,6 +94,7 @@
         state.allCandlesMap.set(t, { time: t, open: o, high: h, low: l, close: c });
       }
     }
+    detectMarketMeta();
   }
 
   function ingestNews(arr) {
@@ -225,17 +253,38 @@
   }
 
   function parseNum(v) {
-    if (v === null || v === undefined || v === '') return NaN;
+    if (v === null || v === undefined) return NaN;
     if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
-    const n = Number(String(v).replace(/[%KMB,\s]/gi, ''));
-    return Number.isFinite(n) ? n : NaN;
+    const raw = String(v).trim();
+    if (!raw || raw === '-' || /^n\/?a$/i.test(raw)) return NaN;
+    const cleaned = raw.replace(/[<>~≈\s,]/g, '').replace(/\u2212/g, '-').replace(/%/g, '');
+    const m = cleaned.match(/^([+-]?\d*\.?\d+)([KMBT])?$/i);
+    if (!m) {
+      const fallback = Number(cleaned.replace(/[^0-9.+-]/g, ''));
+      return Number.isFinite(fallback) ? fallback : NaN;
+    }
+    const base = Number(m[1]);
+    if (!Number.isFinite(base)) return NaN;
+    const suf = (m[2] || '').toUpperCase();
+    const mult = suf === 'K' ? 1e3 : suf === 'M' ? 1e6 : suf === 'B' ? 1e9 : suf === 'T' ? 1e12 : 1;
+    return base * mult;
+  }
+
+  function parseEventValue(rawEv, key) {
+    const strVal = parseNum(rawEv[key]);
+    if (Number.isFinite(strVal)) return strVal;
+    return parseNum(rawEv[key + 'Num']);
   }
 
   function classifyCode(ev) {
     const c = String(ev.code || ev.category || '').toUpperCase().trim();
+    if (c === 'CPI_MOM' || c === 'CORE_CPI' || c === 'UNRATE' || c === 'RETAIL' || c === 'GDP' || c === 'PPI') return 'OTHER';
+    if (c === 'NFP') return 'NFP';
+    if (c === 'CPI') return 'CPI';
     if (c === 'RATE' || c === 'FOMC' || c === 'FED' || c === 'BUNGA') return 'FOMC';
     const s = `${ev.code || ''} ${ev.category || ''} ${ev.indicator || ''} ${ev.event || ''} ${ev.title || ''} ${ev.label || ''}`.toUpperCase();
     if (/\bNFP\b|NON-FARM|NONFARM/.test(s)) return 'NFP';
+    if (/CORE\s+CPI|CPI\s*M\/M|CONSUMER PRICE INDEX\s*\(?\s*M\/M|\bCPI[_\s-]*MOM\b/.test(s)) return 'OTHER';
     if (/\bCPI\b|CONSUMER PRICE/.test(s)) return 'CPI';
     if (/\bFOMC\b|FEDERAL FUNDS|FED FUNDS|FED RATE|INTEREST RATE|SUKU BUNGA|\bBUNGA\b|MONETARY POLICY|\bFFR\b/.test(s)) return 'FOMC';
     return 'OTHER';
@@ -268,7 +317,8 @@
           const entry = Number(p.entryPrice);
           const sl = Number(p.slPrice);
           if (!Number.isFinite(entry) || !Number.isFinite(sl) || sl <= 0) return false;
-          return String(p.side || '').toUpperCase() === 'BUY' ? sl >= entry - 0.05 : sl <= entry + 0.05;
+          const beTol = state.pipSize * 0.5;
+          return String(p.side || '').toUpperCase() === 'BUY' ? sl >= entry - beTol : sl <= entry + beTol;
         });
         return { count, hasBuy, hasSell, isAtBe };
       }
@@ -327,16 +377,18 @@
         if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(sl) || sl <= 0) continue;
         const dir = String(p.side || '').toUpperCase();
         const riskDist = Math.abs(entry - sl);
-        if (riskDist < 0.05) continue;
+        const beTol = state.pipSize * 0.5;
+        const dec = state.decimals;
+        if (riskDist < beTol) continue;
         if (dir === 'BUY') {
-          if (sl >= entry - 0.05) continue;
+          if (sl >= entry - beTol) continue;
           if (hi >= entry + riskDist && cl > entry && api.moveToBe(p.id)) {
-            logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: #${p.id} BUY SL -> ${entry.toFixed(2)}`);
+            logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: #${p.id} BUY SL -> ${entry.toFixed(dec)}`);
           }
         } else if (dir === 'SELL') {
-          if (sl <= entry + 0.05) continue;
+          if (sl <= entry + beTol) continue;
           if (lo <= entry - riskDist && cl < entry && api.moveToBe(p.id)) {
-            logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: #${p.id} SELL SL -> ${entry.toFixed(2)}`);
+            logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: #${p.id} SELL SL -> ${entry.toFixed(dec)}`);
           }
         }
       }
@@ -351,7 +403,7 @@
       return lbl.includes('SL (PIPS)');
     });
     const slPips = Math.max(10, Number(slInp?.value || 200));
-    const targetDist = slPips * 0.1;
+    const targetDist = slPips * state.pipSize;
 
     // Cek tiap kartu posisi terbuka untuk melihat apakah profit >= 1:1 dan SL belum di entry
     const posItems = Array.from(document.querySelectorAll('button')).filter(
@@ -364,22 +416,23 @@
     // Periksa teks posisi terbuka untuk entry price & SL price (fallback jika API tidak tersedia)
     const allTexts = Array.from(document.querySelectorAll('div, span')).map((el) => el.textContent || '');
     for (const txt of allTexts) {
-      const m = txt.match(/\b(BUY|SELL)\b(?:\s+\d+(?:\.\d+)?\s*(?:lot|lots)?)?[^0-9]{0,24}(\d{3,5}\.\d{1,2})[\s\S]{0,120}?SL[:\s]*(\d{3,5}\.\d{1,2})/i);
+      const m = txt.match(/\b(BUY|SELL)\b(?:\s+\d+(?:\.\d+)?\s*(?:lot|lots)?)?[^0-9]{0,24}(\d{1,5}\.\d{1,5})[\s\S]{0,120}?SL[:\s]*(\d{1,5}\.\d{1,5})/i);
       if (m) {
         const dir = m[1].toUpperCase();
         const entry = Number(m[2]);
         const sl = Number(m[3]);
+        const beTol = state.pipSize * 0.5;
         const alreadyBe = dir === 'BUY'
-          ? (Number.isFinite(sl) && sl > 0 && sl >= entry - 0.05)
-          : (Number.isFinite(sl) && sl > 0 && sl <= entry + 0.05);
+          ? (Number.isFinite(sl) && sl > 0 && sl >= entry - beTol)
+          : (Number.isFinite(sl) && sl > 0 && sl <= entry + beTol);
         if (alreadyBe) continue;
-        const riskDist = (Number.isFinite(sl) && sl > 0 && Math.abs(entry - sl) > 0.05) ? Math.abs(entry - sl) : targetDist;
+        const riskDist = (Number.isFinite(sl) && sl > 0 && Math.abs(entry - sl) > beTol) ? Math.abs(entry - sl) : targetDist;
         const reached1to1 = dir === 'BUY'
           ? (Number(currentBar.high) >= entry + riskDist && Number(currentBar.close) > entry)
           : (Number(currentBar.low) <= entry - riskDist && Number(currentBar.close) < entry);
         if (reached1to1) {
           beBtn.click();
-          logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: SL digeser ke Entry (${entry.toFixed(2)})`);
+          logAutopilotAction(`🛡️ AUTO BE 1:1 TERPICU: SL digeser ke Entry (${entry.toFixed(state.decimals)})`);
           break;
         }
       }
@@ -430,12 +483,12 @@
       return;
     }
 
-    const barEnd = barTime + 4 * 3600;
+    const barEnd = barTime + state.barSec;
     const open = Number(closedBar.open);
     const close = Number(closedBar.close);
-    const isDoji = Math.abs(close - open) < 0.001;
-    const isGreen = state.ignoreDoji ? (close > open) : (close >= open);
-    const isRed = close < open;
+    const isDoji = Math.abs(close - open) < state.pipSize * 0.01;
+    const isGreen = !isDoji && close > open;
+    const isRed = !isDoji && close < open;
 
     // 2. Cek apakah ada rilis berita makro (NFP / CPI / FOMC) di dalam rentang candle H4 yang baru ditutup ini
     const allNews = Array.from(state.allNewsMap.values());
@@ -455,11 +508,11 @@
       .sort((a, b) => a.tSec - b.tSec);
 
     if (matchingNews.length > 0) {
+      matchingNews.forEach((it) => state.triggeredNewsIds.add(it.key));
       const latestEv = matchingNews[matchingNews.length - 1];
-      state.triggeredNewsIds.add(latestEv.key);
 
-      const act = parseNum(latestEv.raw.actualNum ?? latestEv.raw.actual);
-      const prev = parseNum(latestEv.raw.previousNum ?? latestEv.raw.previous);
+      const act = parseEventValue(latestEv.raw, 'actual');
+      const prev = parseEventValue(latestEv.raw, 'previous');
 
       // Jawaban #2 & #3: Actual vs Previous; jika sama (netral) ikuti bias sebelumnya
       let bias = state.lastResolvedBias;
@@ -496,7 +549,9 @@
         return;
       }
 
-      if (!(state.ignoreDoji && isDoji)) {
+      if (isDoji) {
+        if (state.ignoreDoji) s.barsWaited = Math.max(0, s.barsWaited - 1);
+      } else {
         const isSell = s.bias === 'SELL';
         if (s.stage === 'WAIT_PULLBACK') {
           // Untuk SELL butuh penutupan HIJAU dulu; untuk BUY butuh penutupan MERAH dulu
@@ -522,7 +577,8 @@
   }
 
   function getLastExecutedFill(fallbackPx) {
-    const sigPx = Number(fallbackPx).toFixed(2);
+    const dec = state.decimals;
+    const sigPx = Number(fallbackPx).toFixed(dec);
     try {
       const api = window.__REPLAY_OPEN_POS_API__;
       if (api && typeof api.getAll === 'function') {
@@ -531,8 +587,8 @@
           const last = list[list.length - 1];
           const px = Number(last.entryPrice);
           if (Number.isFinite(px) && px > 0) {
-            const fillPx = px.toFixed(2);
-            const sigNote = Math.abs(px - Number(fallbackPx)) >= 0.05 ? ` [sinyal ${sigPx}]` : '';
+            const fillPx = px.toFixed(dec);
+            const sigNote = Math.abs(px - Number(fallbackPx)) >= state.pipSize * 0.5 ? ` [sinyal ${sigPx}]` : '';
             return { px: fillPx, idLabel: last.id ? `#${last.id} ` : '', sigNote };
           }
         }
@@ -564,8 +620,25 @@
           }
           return ok;
         } else {
-          // Berlawanan arah: pertahankan lama jika sudah BE, tutup lama jika belum BE
-          if (!pos.isAtBe) {
+          // Berlawanan arah: pertahankan posisi yang sudah BE, tutup hanya yang belum BE
+          const api = window.__REPLAY_OPEN_POS_API__;
+          if (api && typeof api.getAll === 'function' && typeof api.closeById === 'function') {
+            const beTol = state.pipSize * 0.5;
+            const toClose = api.getAll().filter((p) => {
+              const pDir = String(p.side || '').toUpperCase();
+              if (pDir === setup.bias) return false;
+              const entry = Number(p.entryPrice);
+              const sl = Number(p.slPrice);
+              const atBe = pDir === 'BUY'
+                ? (Number.isFinite(sl) && sl > 0 && sl >= entry - beTol)
+                : (Number.isFinite(sl) && sl > 0 && sl <= entry + beTol);
+              return !atBe;
+            });
+            toClose.forEach((p) => api.closeById(p.id, 'AUTOPILOT FLIP'));
+            if (toClose.length) {
+              logAutopilotAction(`🔄 Tutup ${toClose.length} posisi berlawanan (belum BE), pertahankan yg BE & buka ${setup.bias}...`);
+            }
+          } else if (!pos.isAtBe) {
             triggerNativeCloseAll();
             logAutopilotAction(`🔄 Tutup posisi berlawanan (belum BE) & buka ${setup.bias} baru...`);
           }
@@ -584,6 +657,7 @@
 
   // Dipanggil saat user menekan +1 Candle atau Play
   function onReplaySingleBarStep(newBar) {
+    state.lastSeriesEventAt = Date.now();
     const list = Array.from(state.allCandlesMap.values()).sort((a, b) => a.time - b.time);
     const idx = list.findIndex((c) => c.time === normSec(newBar.time));
     // Candle yang baru saja selesai ditutup adalah candle tepat sebelum bar aktif saat ini
@@ -594,6 +668,7 @@
 
   // Dipanggil saat setData dipanggil (misal saat Reset, ganti periode, atau Next News)
   function onReplayVisibleBarsUpdated(visibleArr) {
+    state.lastSeriesEventAt = Date.now();
     if (!Array.isArray(visibleArr) || visibleArr.length < 2) return;
     const curLen = visibleArr.length;
     const prevLen = state.prevVisibleCount || 0;
@@ -641,11 +716,13 @@
       catalystFilter
     } = opts;
 
-    const pipSize = 0.1;
+    const pipSize = opts.pipSize || state.pipSize || 0.1;
+    const barSec = opts.barSec || state.barSec || 14400;
     let balance = 10000;
     let peak = 10000;
     let maxDdPct = 0;
     let wins = 0, beCount = 0, losses = 0;
+    let realizedPips = 0, grossProfitPips = 0, grossLossPips = 0;
     let lastBias = 'BUY';
     let activeSetup = null;
     let openTrades = []; // { side, entry, origSl, sl, tp, beTriggered }
@@ -658,7 +735,7 @@
       if (catalystFilter !== 'ALL' && code !== catalystFilter) continue;
       const tSec = parseEventTimeSec(ev);
       if (tSec > 0) {
-        const bucket = Math.floor(tSec / (4 * 3600)) * (4 * 3600);
+        const bucket = Math.floor(tSec / barSec) * barSec;
         if (!newsByBar.has(bucket)) newsByBar.set(bucket, []);
         newsByBar.get(bucket).push({ ev, tSec, code, key: `${code}_${Math.floor(tSec / 86400)}` });
       }
@@ -679,18 +756,12 @@
           const hitBe = autoBe && (isBuy ? bar.high >= beLevel : bar.low <= beLevel);
           const hitTp = isBuy ? bar.high >= tr.tp : bar.low <= tr.tp;
 
-          if (hitSl && !hitBe) {
+          if (hitSl) {
             losses++;
             balance -= 100;
+            realizedPips -= slPips;
+            grossLossPips += slPips;
             continue;
-          }
-          if (hitSl && hitBe) {
-            const favorFirst = isBuy ? bar.close >= bar.open : bar.close <= bar.open;
-            if (!favorFirst) {
-              losses++;
-              balance -= 100;
-              continue;
-            }
           }
           if (hitBe) {
             tr.beTriggered = true;
@@ -698,6 +769,8 @@
             if (hitTp) {
               wins++;
               balance += (tpPips / slPips) * 100;
+              realizedPips += tpPips;
+              grossProfitPips += tpPips;
               continue;
             }
             const revSame = isBuy ? bar.close <= tr.entry : bar.close >= tr.entry;
@@ -711,20 +784,16 @@
           if (hitTp) {
             wins++;
             balance += (tpPips / slPips) * 100;
+            realizedPips += tpPips;
+            grossProfitPips += tpPips;
             continue;
           }
           stillOpen.push(tr);
         } else {
           const hitBeExit = isBuy ? bar.low <= tr.entry : bar.high >= tr.entry;
           const hitTp = isBuy ? bar.high >= tr.tp : bar.low <= tr.tp;
-          if (hitBeExit && hitTp) {
-            const tpFirst = isBuy ? bar.close >= bar.open : bar.close <= bar.open;
-            if (tpFirst) { wins++; balance += (tpPips / slPips) * 100; }
-            else { beCount++; }
-            continue;
-          }
           if (hitBeExit) { beCount++; continue; }
-          if (hitTp) { wins++; balance += (tpPips / slPips) * 100; continue; }
+          if (hitTp) { wins++; balance += (tpPips / slPips) * 100; realizedPips += tpPips; grossProfitPips += tpPips; continue; }
           stillOpen.push(tr);
         }
       }
@@ -734,13 +803,13 @@
       if (dd > maxDdPct) maxDdPct = dd;
 
       // 2. Cek news di bucket bar ini
-      const bKey = Math.floor(bar.time / (4 * 3600)) * (4 * 3600);
+      const bKey = Math.floor(bar.time / barSec) * barSec;
       const evs = newsByBar.get(bKey) || [];
       for (const item of evs) {
         if (usedKeys.has(item.key)) continue;
         usedKeys.add(item.key);
-        const act = parseNum(item.ev.actualNum ?? item.ev.actual);
-        const prev = parseNum(item.ev.previousNum ?? item.ev.previous);
+        const act = parseEventValue(item.ev, 'actual');
+        const prev = parseEventValue(item.ev, 'previous');
         let bias = lastBias;
         if (Number.isFinite(act) && Number.isFinite(prev) && act !== prev) {
           bias = act > prev ? 'SELL' : 'BUY';
@@ -751,15 +820,20 @@
 
       // 3. Evaluasi konfirmasi candle
       if (activeSetup) {
+        const isDoji = Math.abs(bar.close - bar.open) < pipSize * 0.01;
+        if (isDoji) {
+          if (!ignoreDoji) {
+            activeSetup.barsWaited += 1;
+            if (maxWaitBars > 0 && activeSetup.barsWaited >= maxWaitBars) activeSetup = null;
+          }
+          continue;
+        }
         activeSetup.barsWaited += 1;
         if (maxWaitBars > 0 && activeSetup.barsWaited > maxWaitBars) {
           activeSetup = null;
           continue;
         }
-        const isDoji = Math.abs(bar.close - bar.open) < 0.001;
-        if (ignoreDoji && isDoji) continue;
-
-        const isGreen = ignoreDoji ? (bar.close > bar.open) : (bar.close >= bar.open);
+        const isGreen = bar.close > bar.open;
         const isRed = bar.close < bar.open;
         const isSell = activeSetup.bias === 'SELL';
 
@@ -785,7 +859,8 @@
                       const diffPips = ((t.side === 'BUY' ? (bar.close - t.entry) : (t.entry - bar.close)) / pipSize);
                       const pnl = (diffPips / slPips) * 100;
                       balance += pnl;
-                      if (pnl > 0) wins++; else if (pnl < 0) losses++; else beCount++;
+                      realizedPips += diffPips;
+                      if (diffPips > 0) { wins++; grossProfitPips += diffPips; } else if (diffPips < 0) { losses++; grossLossPips += Math.abs(diffPips); } else beCount++;
                     }
                   }
                   openTrades = kept;
@@ -815,8 +890,9 @@
     const total = wins + beCount + losses;
     const winRate = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
     const nonLoss = total > 0 ? (((wins + beCount) / total) * 100).toFixed(1) : '0.0';
-    const netPips = (wins * tpPips) - (losses * slPips);
-    return { total, wins, beCount, losses, winRate, nonLoss, netPips, maxDdPct: maxDdPct.toFixed(1) };
+    const netPips = Math.round(realizedPips * 10) / 10;
+    const profitFactor = grossLossPips > 0 ? (grossProfitPips / grossLossPips).toFixed(2) : (grossProfitPips > 0 ? '∞' : '0.00');
+    return { total, openCount: openTrades.length, wins, beCount, losses, winRate, nonLoss, profitFactor, netPips, maxDdPct: maxDdPct.toFixed(1) };
   }
 
   function runProbabilityLab() {
@@ -826,7 +902,7 @@
     const allCandles = Array.from(state.allCandlesMap.values()).sort((a, b) => a.time - b.time);
     const allNews = Array.from(state.allNewsMap.values());
     if (allCandles.length < 100 || allNews.length < 10) {
-      tbody.innerHTML = '<tr><td colspan="7" style="padding:12px;text-align:center;color:#f87171;">Data candle/berita belum selesai dimuat. Tunggu 3 detik lalu klik tombol Uji Lab lagi.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="padding:12px;text-align:center;color:#f87171;">Data candle/berita belum selesai dimuat. Tunggu 3 detik lalu klik tombol Uji Lab lagi.</td></tr>';
       return;
     }
 
@@ -874,16 +950,19 @@
       const r = runScenarioSimulation(subCandles, subNews, Object.assign({}, sc, {
         slPips,
         tpPips,
+        pipSize: state.pipSize,
+        barSec: state.barSec,
         catalystFilter: state.catalystFilter
       }));
       const netColor = r.netPips >= 0 ? '#22c55e' : '#ef4444';
       return `
         <tr style="border-bottom:1px solid #1e293b;">
           <td style="padding:8px 10px;color:#f8fafc;font-weight:700;">${sc.name}</td>
-          <td style="padding:8px 10px;text-align:center;">${r.total}</td>
+          <td style="padding:8px 10px;text-align:center;">${r.total}${r.openCount ? ` <span style="color:#38bdf8;font-size:10px;">(+${r.openCount})</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:center;color:#cbd5e1;">${r.wins}W / ${r.beCount}BE / ${r.losses}L</td>
           <td style="padding:8px 10px;text-align:center;font-weight:800;color:#22c55e;">${r.winRate}%</td>
           <td style="padding:8px 10px;text-align:center;font-weight:800;color:#fbbf24;">${r.nonLoss}%</td>
+          <td style="padding:8px 10px;text-align:center;font-weight:700;color:#e2e8f0;">${r.profitFactor}</td>
           <td style="padding:8px 10px;text-align:right;font-weight:800;color:${netColor};">${r.netPips >= 0 ? '+' : ''}${r.netPips} pips</td>
           <td style="padding:8px 10px;text-align:right;color:#f87171;">${r.maxDdPct}%</td>
         </tr>
@@ -949,7 +1028,7 @@
           </div>
           <div style="display:flex;align-items:flex-end;">
             <label style="display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;background:#020617;border:1px solid #334155;border-radius:7px;padding:6px 8px;width:100%;cursor:pointer;font-size:11px;font-weight:700;color:#cbd5e1;">
-              <input id="ap-toggle-doji" type="checkbox" style="width:14px;height:14px;accent-color:#22c55e;" />
+              <input id="ap-toggle-doji" type="checkbox" checked style="width:14px;height:14px;accent-color:#22c55e;" />
               Abaikan Doji
             </label>
           </div>
@@ -1004,12 +1083,13 @@
                 <th style="padding:8px 10px;border-bottom:1px solid #1e293b;text-align:center;">Rincian</th>
                 <th style="padding:8px 10px;border-bottom:1px solid #1e293b;text-align:center;">Win Rate</th>
                 <th style="padding:8px 10px;border-bottom:1px solid #1e293b;text-align:center;">Non-Loss</th>
+                <th style="padding:8px 10px;border-bottom:1px solid #1e293b;text-align:center;">PF</th>
                 <th style="padding:8px 10px;border-bottom:1px solid #1e293b;text-align:right;">Net Pips</th>
                 <th style="padding:8px 10px;border-bottom:1px solid #1e293b;text-align:right;">Max DD</th>
               </tr>
             </thead>
             <tbody id="ap-lab-tbody" style="background:#0f172a;">
-              <tr><td colspan="7" style="padding:14px;text-align:center;color:#64748b;">Klik "📊 Bandingkan Probabilitas" untuk melihat perbandingan hasil tiap filter.</td></tr>
+              <tr><td colspan="8" style="padding:14px;text-align:center;color:#64748b;">Klik "📊 Bandingkan Probabilitas" untuk melihat perbandingan hasil tiap filter.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1095,8 +1175,8 @@
     }
     if (curIdx > 0) __lastObservedBarIdx = curIdx;
 
-    if (mClock && state.allCandlesMap.size > 0) {
-      const tz = state.chartIsWibShifted ? 'Z' : '+07:00';
+    if (mClock && state.allCandlesMap.size > 0 && Date.now() - (state.lastSeriesEventAt || 0) >= 500) {
+      const tz = '+07:00';
       const activeMs = Date.parse(`${mClock[1]}T${mClock[2]}:00${tz}`);
       if (!Number.isNaN(activeMs)) {
         const activeSec = Math.floor(activeMs / 1000);

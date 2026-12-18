@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import {
+  parseMacroNumber,
+  evaluateEventBias,
+  dedupeMacroEvents,
+  aggregateBars,
+  formatWibFromUtcSec,
+  runBacktestV2
+} from '../api/_lib/backtest-engine-v2.js';
+
+const H4 = 14400;
+const T0 = Math.floor(Date.UTC(2024, 5, 10, 12, 0, 0) / 1000);
+const bar = (idx, o, h, l, c) => ({ time: T0 + idx * H4, open: o, high: h, low: l, close: c });
+const ev = (code, dayOffset, prev, act, fcst = null) => ({
+  dateISO: new Date((T0 + dayOffset * H4 + 7 * 3600) * 1000).toISOString().slice(0, 10),
+  timeWIB: '19:30',
+  code,
+  event: `${code} Test`,
+  previous: prev,
+  forecast: fcst,
+  actual: act
+});
+
+// 1. Parser < > and K/M scaling
+assert.equal(parseMacroNumber('<0.25%').scaled, 0.25);
+assert.equal(evaluateEventBias({ previous: '900K', actual: '1.2M' }).rawBias, 'SELL');
+assert.equal(evaluateEventBias({ previous: '1.2M', actual: '900K' }).rawBias, 'BUY');
+assert.equal(evaluateEventBias({ previous: '3.0%', forecast: '-', actual: '3.2%' }, 'FORECAST').usedBaseLabel, 'Previous');
+
+// 2. Timestamp WIB format (no double +14h)
+assert.equal(formatWibFromUtcSec(Math.floor(Date.UTC(2024, 5, 13, 20, 0, 0) / 1000)), '2024-06-14 03:00 WIB');
+
+// 3. SELL + bearish news bar -> wait bullish pullback -> wait bearish confirm -> entry on bearish close
+{
+  const candles = [
+    bar(0, 2000, 2005, 1988, 1990), // news bearish
+    bar(1, 1990, 1992, 1984, 1986), // still bearish
+    bar(2, 1986, 1996, 1985, 1994), // bullish pullback
+    bar(3, 1994, 2100, 1900, 1989), // bearish confirm with HUGE wicks (must NOT trigger SL/TP!)
+    bar(4, 1989, 1991, 1980, 1982)  // open trade evaluation starts here
+  ];
+  const res = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, autoBe: false });
+  const t = res.trades[0];
+  assert.equal(t.effectiveBias, 'SELL');
+  assert.equal(t.entryPrice, 1989);
+  assert.equal(t.outcome, 'OPEN');
+  assert.equal(res.summary.closedTrades, 0);
+  assert.equal(res.summary.openTrades, 1);
+  assert.equal(t.floatingPips, 70);
+}
+
+// 4. SELL + bullish news bar -> wait bearish confirm directly
+{
+  const candles = [
+    bar(0, 2000, 2012, 1998, 2010), // news bullish (pullback done!)
+    bar(1, 2010, 2015, 2004, 2006), // bearish confirm -> SELL @ 2006
+    bar(2, 2006, 2008, 1960, 1965)  // hits TP 400 pips (1966)
+  ];
+  const res = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, autoBe: false });
+  assert.equal(res.trades[0].entryPrice, 2006);
+  assert.equal(res.trades[0].outcome, 'WIN');
+  assert.equal(res.trades[0].pipsResult, 400);
+}
+
+// 5. BUY + bullish news bar -> wait bearish pullback -> wait bullish confirm
+{
+  const candles = [
+    bar(0, 2000, 2012, 1998, 2010), // news bullish
+    bar(1, 2010, 2011, 2000, 2002), // bearish pullback
+    bar(2, 2002, 2009, 2001, 2008), // bullish confirm -> BUY @ 2008
+    bar(3, 2008, 2030, 2007, 2029), // +1R (2028) -> triggers BE
+    bar(4, 2029, 2030, 2006, 2010)  // retraces to 2008 -> BE (0 pips)
+  ];
+  const res = runBacktestV2([ev('CPI', 0, '3.5%', '3.0%')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, autoBe: true });
+  assert.equal(res.trades[0].outcome, 'BE');
+  assert.equal(res.trades[0].pipsResult, 0);
+  assert.equal(res.trades[0].beTriggered, true);
+}
+
+// 6. BUY + bearish news bar -> wait bullish confirm directly + EURUSD 5-decimal precision
+{
+  const candles = [
+    bar(0, 1.08100, 1.08120, 1.07950, 1.07980), // news bearish
+    bar(1, 1.07980, 1.08020, 1.07970, 1.08000), // bullish confirm -> BUY @ 1.08000
+    bar(2, 1.08000, 1.08520, 1.07990, 1.08510)  // hits TP 50 pips (1.08500)
+  ];
+  const res = runBacktestV2([ev('CPI', 0, '3.5%', '3.0%')], candles, { instrument: 'EURUSD', slPips: 25, tpPips: 50, autoBe: false });
+  assert.equal(res.trades[0].entryPrice, 1.08);
+  assert.equal(res.trades[0].tpPrice, 1.085);
+  assert.equal(res.trades[0].slPrice, 1.0775);
+  assert.equal(res.trades[0].outcome, 'WIN');
+  assert.equal(res.trades[0].pipsResult, 50);
+}
+
+// 7. Same-bar SL & TP in CONSERVATIVE mode -> LOSS
+{
+  const candles = [
+    bar(0, 2000, 2005, 1990, 1992),
+    bar(1, 1992, 1998, 1991, 1997), // BUY @ 1997
+    bar(2, 1997, 2050, 1970, 2040)  // hits both SL (1977) and TP (2037)
+  ];
+  const res = runBacktestV2([ev('NFP', 0, '200K', '100K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, intrabarMode: 'CONSERVATIVE' });
+  assert.equal(res.trades[0].outcome, 'LOSS');
+}
+
+// 8. H2 aggregation from H1
+{
+  const h1a = { time: Math.floor(Date.UTC(2024, 5, 10, 12, 0, 0) / 1000), open: 100, high: 105, low: 98, close: 102 };
+  const h1b = { time: Math.floor(Date.UTC(2024, 5, 10, 13, 0, 0) / 1000), open: 102, high: 110, low: 101, close: 108 };
+  const h2 = aggregateBars([h1a, h1b], 7200);
+  assert.equal(h2.length, 1);
+  assert.deepEqual([h2[0].open, h2[0].high, h2[0].low, h2[0].close], [100, 110, 98, 108]);
+}
+
+// 9. Dedup preserves two FOMC meetings >48h apart in the same month (e.g. March 2020)
+{
+  const e1 = { dateISO: '2020-03-03', timeWIB: '22:00', code: 'BUNGA', event: 'Fed Rate', previous: '1.75%', actual: '1.25%' };
+  const e2 = { dateISO: '2020-03-16', timeWIB: '04:00', code: 'BUNGA', event: 'Fed Rate', previous: '1.25%', actual: '0.25%' };
+  assert.equal(dedupeMacroEvents([e1, e2]).length, 2);
+}
+
+// 10. SINGLE_ACTIVE & maxTradesPerMonth
+{
+  const candles = Array.from({ length: 12 }, (_, i) =>
+    i === 0 ? bar(i, 2000, 2002, 1990, 1992) :
+    i === 1 ? bar(i, 1992, 1999, 1991, 1998) :
+    i === 2 ? bar(i, 1998, 2005, 1997, 2004) :
+    i === 3 ? bar(i, 2004, 2005, 1995, 1996) :
+    i === 4 ? bar(i, 1996, 2005, 1995, 2004) :
+    bar(i, 2004, 2006, 2002, 2005)
+  );
+  const res = runBacktestV2(
+    [ev('NFP', 0, '200K', '100K'), { dateISO: '2024-06-11', timeWIB: '03:30', code: 'CPI', event: 'CPI Test', previous: '3.5%', actual: '3.0%' }],
+    candles,
+    { instrument: 'XAUUSD', slPips: 500, tpPips: 1000, positionPolicy: 'SINGLE_ACTIVE', cancelOnNextNews: false }
+  );
+  assert.equal(res.summary.executedTrades, 1);
+  assert.equal(res.trades[1].tradeStatus, 'SKIPPED_ACTIVE_POSITION');
+}
+
+// 11. DOJI + maxWaitBars accounting (ignoreDoji: true vs false)
+{
+  const candles = [
+    bar(0, 2000, 2002, 1988, 1990), // news bearish
+    bar(1, 1990, 1992, 1988, 1990), // DOJI
+    bar(2, 1990, 1996, 1989, 1995), // bullish pullback
+    bar(3, 1995, 1996, 1985, 1987), // bearish confirm -> SELL @ 1987
+    bar(4, 1987, 1989, 1980, 1982)
+  ];
+  const rStrict = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, maxWaitBars: 2, ignoreDoji: false });
+  assert.equal(rStrict.summary.executedTrades, 0);
+  assert.equal(rStrict.trades[0].tradeStatus, 'EXPIRED_MAX_WAIT');
+
+  const rIgnore = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, maxWaitBars: 2, ignoreDoji: true });
+  assert.equal(rIgnore.summary.executedTrades, 1);
+  assert.equal(rIgnore.trades[0].entryPrice, 1987);
+}
+
+// 12. DOJI never falsely acts as pullback when ignoreDoji: false
+{
+  const candles = [
+    bar(0, 2000, 2002, 1988, 1990), // news bearish
+    bar(1, 1990, 1992, 1988, 1990), // DOJI (must NOT count as bullish pullback)
+    bar(2, 1990, 1991, 1984, 1986)  // bearish
+  ];
+  const r = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, ignoreDoji: false });
+  assert.equal(r.summary.executedTrades, 0);
+  assert.equal(r.trades[0].tradeStatus, 'PENDING_CONFIRM');
+}
+
+console.log('ALL 12 ENGINE V2 ASSERTION GROUPS PASSED!');
