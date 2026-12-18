@@ -523,3 +523,44 @@ tbody tr.selected-row { background: rgba(56, 189, 248, 0.16); }
   white-space: nowrap;
   overflow-x: auto;
 }
+
+.news-toast {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #38bdf8;
+  background: rgba(15, 23, 42, 0.96);
+  color: #e2e8f0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.news-toast.buy { border-color: #22c55e; background: rgba(6, 78, 59, 0.28); }
+.news-toast.sell { border-color: #ef4444; background: rgba(127, 29, 29, 0.28); }
+.news-toast.neutral { border-color: #64748b; }
+.news-toast .nt-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 3px;
+}
+.news-toast .nt-data {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #cbd5e1;
+}
+.news-toast .nt-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+.news-toast.buy .nt-badge { background: rgba(34, 197, 94, 0.22); color: #86efac; }
+.news-toast.sell .nt-badge { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }

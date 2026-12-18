@@ -17,13 +17,11 @@
     'pairSelect', 'tfSelect', 'startDate', 'endDate', 'catalystFilter',
     'compareMode', 'initialBias', 'fallbackOnFlat', 'slPips', 'tpPips',
     'beTriggerR', 'beOffsetPips', 'positionPolicy', 'intrabarMode',
-    'maxWaitBars', 'maxTradesPerMonth', 'emaPeriod', 'atrPeriod',
-    'minAtrPips', 'maxAtrPips', 'markerMode', 'replaySpeed'
+    'maxWaitBars', 'maxTradesPerMonth', 'markerMode', 'replaySpeed'
   ];
 
   const PERSIST_CHECK_IDS = [
-    'autoBe', 'ignoreDoji', 'cancelOnNextNews', 'monthlyMajorityFilter',
-    'trendFilterEnabled', 'volatilityFilterEnabled', 'autoReplay'
+    'autoBe', 'ignoreDoji', 'cancelOnNextNews', 'monthlyMajorityFilter', 'autoReplay'
   ];
 
   const SPEED_CONFIG = {
@@ -58,7 +56,9 @@
       lastDrawnIdx: -1,
       lastMarkerKey: '',
       lastActiveKey: '',
-      tradesPrepared: []
+      tradesPrepared: [],
+      newsPrepared: [],
+      lastToastKey: ''
     }
   };
 
@@ -235,16 +235,10 @@
       beOffsetPips: $('beOffsetPips').value,
       maxWaitBars: $('maxWaitBars').value,
       maxTradesPerMonth: $('maxTradesPerMonth').value,
-      emaPeriod: $('emaPeriod').value,
-      atrPeriod: $('atrPeriod').value,
-      minAtrPips: $('minAtrPips').value,
-      maxAtrPips: $('maxAtrPips').value,
       autoBe: $('autoBe').checked ? '1' : '0',
       cancelOnNextNews: $('cancelOnNextNews').checked ? '1' : '0',
       ignoreDoji: $('ignoreDoji').checked ? '1' : '0',
       monthlyMajorityFilter: $('monthlyMajorityFilter').checked ? '1' : '0',
-      trendFilterEnabled: $('trendFilterEnabled').checked ? '1' : '0',
-      volatilityFilterEnabled: $('volatilityFilterEnabled').checked ? '1' : '0',
       includeCandles: includeCandles ? '1' : '0',
       candlesFormat: 'tuples'
     };
@@ -433,6 +427,67 @@
     return { markers, key: `${mode}|${entries}|${exits}` };
   }
 
+  function prepareReplayNews(trades) {
+    return (trades || [])
+      .map((tr) => {
+        const newsTime = snapToCandleTime(tr.newsCandleTimeSec || tr.entryCandleTimeSec);
+        if (!newsTime) return null;
+        return {
+          tr,
+          newsTime,
+          newsIdx: state.candleIndexMap.get(newsTime) ?? -1
+        };
+      })
+      .filter((x) => x && x.newsIdx >= 0)
+      .sort((a, b) => a.newsIdx - b.newsIdx);
+  }
+
+  function updateReplayNewsToast(curIdx) {
+    const el = $('replayNewsToast');
+    if (!el) return;
+    const list = state.replay.newsPrepared || [];
+    let matched = null;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const item = list[i];
+      if (item.newsIdx <= curIdx && curIdx - item.newsIdx <= 12) {
+        matched = item;
+        break;
+      }
+    }
+    if (!matched) {
+      if (state.replay.lastToastKey !== 'NONE') {
+        state.replay.lastToastKey = 'NONE';
+        el.hidden = true;
+      }
+      return;
+    }
+    const { tr, newsIdx } = matched;
+    const isNow = curIdx === newsIdx;
+    const key = tr.dateISO + '|' + tr.timeWIB + '|' + tr.code + '|' + (isNow ? '1' : '0');
+    if (key === state.replay.lastToastKey) return;
+    state.replay.lastToastKey = key;
+
+    const bias = String(tr.effectiveBias || '').toUpperCase();
+    const cls = bias === 'BUY' ? 'buy' : (bias === 'SELL' ? 'sell' : 'neutral');
+    const statusTxt = tr.tradeStatus === 'EXECUTED' ? (bias || 'EXEC') : String(tr.tradeStatus || 'INFO');
+    const barsAgo = curIdx - newsIdx;
+    const timingTxt = isNow ? 'BARU RILIS DI CANDLE INI' : (barsAgo + ' bar lalu');
+
+    el.className = 'news-toast ' + cls;
+    el.innerHTML =
+      '<div class="nt-head">' +
+        '<span>🔔 ' + esc(tr.code) + ' — ' + esc(tr.event || tr.code) + '</span>' +
+        '<span class="nt-badge">' + esc(statusTxt) + ' • ' + esc(timingTxt) + '</span>' +
+      '</div>' +
+      '<div class="nt-data">' +
+        '<span>📅 ' + esc(tr.dateISO) + ' ' + esc(tr.timeWIB) + ' WIB</span>' +
+        '<span>Actual: <b>' + esc(tr.actual ?? '-') + '</b></span>' +
+        '<span>Forecast: <b>' + esc(tr.forecast ?? '-') + '</b></span>' +
+        '<span>Previous: <b>' + esc(tr.previous ?? '-') + '</b></span>' +
+      '</div>';
+    el.hidden = false;
+  }
+
   function stopReplay() {
     if (state.replay.timer) {
       clearTimeout(state.replay.timer);
@@ -521,6 +576,7 @@
     }
 
     const active = drawActiveTradeLines(curTime, dec);
+    updateReplayNewsToast(clamped);
 
     let wins = 0;
     let be = 0;
@@ -595,25 +651,26 @@
   }
 
   function getFirstReplayStartIdx() {
+    if (state.replay.newsPrepared.length) {
+      return Math.max(0, state.replay.newsPrepared[0].newsIdx - 5);
+    }
     if (!state.replay.tradesPrepared.length) return 0;
     const firstTime = state.replay.tradesPrepared[0].entryTime;
     const idx = state.candleIndexMap.get(firstTime);
     if (idx === undefined) return 0;
-    return Math.max(0, idx - 12);
+    return Math.max(0, idx - 5);
   }
 
   function jumpToNextNewsReplay() {
-    if (!state.candles.length || !state.replay.tradesPrepared.length) return;
-    const curTime = state.replay.isActive ? state.candles[state.replay.index].time : -Infinity;
-    const nextItem = state.replay.tradesPrepared.find((x) => x.entryTime > curTime + 1)
-      || state.replay.tradesPrepared[0];
-    const idx = state.candleIndexMap.get(nextItem.entryTime);
-    if (idx === undefined) return;
-    const target = Math.max(0, idx - 6);
+    if (!state.candles.length || !state.replay.newsPrepared.length) return;
+    const curIdx = state.replay.isActive ? state.replay.index : -1;
+    const nextItem = state.replay.newsPrepared.find((x) => x.newsIdx > curIdx)
+      || state.replay.newsPrepared[0];
     state.replay.lastDrawnIdx = -1;
     state.replay.lastMarkerKey = '';
     state.replay.lastActiveKey = '';
-    renderReplayAt(target, { follow: true });
+    state.replay.lastToastKey = '';
+    renderReplayAt(nextItem.newsIdx, { follow: true });
   }
 
   function showFullChart() {
@@ -622,6 +679,8 @@
     state.replay.lastDrawnIdx = state.candles.length - 1;
     state.replay.lastMarkerKey = '';
     state.replay.lastActiveKey = '';
+    state.replay.lastToastKey = 'NONE';
+    if ($('replayNewsToast')) $('replayNewsToast').hidden = true;
     clearPriceLines();
     if (!state.candleSeries || !state.priceChart) return;
     state.candleSeries.setData(state.candles);
@@ -976,6 +1035,8 @@
       state.candleTimeSet = new Set(state.candleTimes);
       state.candleIndexMap = new Map(state.candleTimes.map((t, i) => [t, i]));
       state.replay.tradesPrepared = prepareReplayTrades(data.trades || []);
+      state.replay.newsPrepared = prepareReplayNews(data.trades || []);
+      state.replay.lastToastKey = '';
 
       const dec = data.summary?.decimals ?? 2;
       const minMove = Number((1 / Math.pow(10, dec)).toFixed(dec));
@@ -1043,9 +1104,7 @@
       { name: 'Auto BE ON (1:1)', overrides: { autoBe: '1', beTriggerR: '1' } },
       { name: 'Auto BE OFF', overrides: { autoBe: '0' } },
       { name: 'SINGLE_ACTIVE (no BE)', overrides: { positionPolicy: 'SINGLE_ACTIVE', autoBe: '0' } },
-      { name: 'Compare: FORECAST (BE)', overrides: { compareMode: 'FORECAST', autoBe: '1' } },
-      { name: 'Trend EMA200 (BE)', overrides: { trendFilterEnabled: '1', emaPeriod: '200', autoBe: '1' } },
-      { name: 'Trend EMA200 (no BE)', overrides: { trendFilterEnabled: '1', emaPeriod: '200', autoBe: '0' } }
+      { name: 'Compare: FORECAST (BE)', overrides: { compareMode: 'FORECAST', autoBe: '1' } }
     ];
 
     const body = $('compareBody');
@@ -1211,8 +1270,6 @@
         else if (key === '1y') $('startDate').value = shiftDaysIso(end, -360);
         else if (key === '2y') $('startDate').value = shiftDaysIso(end, -720);
         else if (key === '5y') $('startDate').value = shiftDaysIso(end, -1800);
-        else if (key === '2020') $('startDate').value = '2020-01-01';
-        else if (key === '2010') $('startDate').value = '2010-01-01';
         updateTfLimitHint(true);
         if (state.isLoading) {
           cancelActiveRun('Rentang diubah saat memuat — klik ▶ Jalankan Backtest untuk memuat ulang.');
@@ -1229,20 +1286,11 @@
           $('slPips').value = isEur ? '25' : '250';
           $('tpPips').value = isEur ? '50' : '500';
           $('autoBe').checked = true;
-          $('trendFilterEnabled').checked = false;
           $('positionPolicy').value = 'ALLOW_ALL';
         } else if (p === 'wide') {
           $('slPips').value = isEur ? '50' : '500';
           $('tpPips').value = isEur ? '100' : '1000';
           $('autoBe').checked = false;
-          $('trendFilterEnabled').checked = false;
-          $('positionPolicy').value = 'ALLOW_ALL';
-        } else if (p === 'ema200') {
-          $('slPips').value = isEur ? '25' : '250';
-          $('tpPips').value = isEur ? '50' : '500';
-          $('autoBe').checked = false;
-          $('trendFilterEnabled').checked = true;
-          $('emaPeriod').value = '200';
           $('positionPolicy').value = 'ALLOW_ALL';
         }
         saveFormState();

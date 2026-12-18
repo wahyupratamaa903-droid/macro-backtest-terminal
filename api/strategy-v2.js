@@ -121,11 +121,11 @@ export default async function handler(req, res) {
       maxTradesPerMonth: p.maxTradesPerMonth ? Number(p.maxTradesPerMonth) : 0,
       intrabarMode: p.intrabarMode || 'CONSERVATIVE',
       trendFilter: {
-        enabled: parseBool(p.trendFilterEnabled, Boolean(p.trendFilter?.enabled)),
+        enabled: false,
         emaPeriod: Number(p.emaPeriod || p.trendFilter?.emaPeriod || 200)
       },
       volatilityFilter: {
-        enabled: parseBool(p.volatilityFilterEnabled, Boolean(p.volatilityFilter?.enabled)),
+        enabled: false,
         atrPeriod: Number(p.atrPeriod || p.volatilityFilter?.atrPeriod || 14),
         minAtrPips: Number(p.minAtrPips || p.volatilityFilter?.minAtrPips || 0),
         maxAtrPips: Number(p.maxAtrPips || p.volatilityFilter?.maxAtrPips || 0)
