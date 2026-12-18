@@ -48,6 +48,8 @@
     equitySeries: null,
     isLoading: false,
     isComparing: false,
+    runSeq: 0,
+    runAbort: null,
     replay: {
       timer: null,
       playing: false,
@@ -916,8 +918,19 @@
       `[${tr.dateISO} ${tr.timeWIB}] ${tr.code} ${tr.effectiveBias || '-'} | Entry ${fmtPrice(tr.entryPrice, dec)} (${tr.entryWIB || '-'}) | Exit ${tr.exitPrice != null ? fmtPrice(tr.exitPrice, dec) : '-'} ${pnlText}`;
   }
 
+  function cancelActiveRun(reasonMsg = '') {
+    state.runSeq++;
+    if (state.runAbort) {
+      try { state.runAbort.abort(); } catch (_) {}
+      state.runAbort = null;
+    }
+    state.isLoading = false;
+    $('runBtn').disabled = false;
+    $('compareBtn').disabled = state.isComparing;
+    if (reasonMsg) setStatus(reasonMsg, 'warn');
+  }
+
   async function runBacktest() {
-    if (state.isLoading) return;
     stopReplay();
     saveFormState();
     updateTfLimitHint(false);
@@ -926,24 +939,31 @@
     const maxDays = TF_MAX_DAYS[tf] || 6600;
     const span = daysBetweenIso($('startDate').value, $('endDate').value);
     if (span <= 0) {
+      cancelActiveRun();
       setStatus('Tanggal mulai harus lebih awal dari tanggal selesai.', 'error');
       return;
     }
     if (span > maxDays) {
+      cancelActiveRun();
       setStatus(`Rentang ${span} hari melebihi batas ${maxDays} hari untuk ${tf}. Klik salah satu preset atau persempit tanggal.`, 'error');
       return;
     }
 
+    cancelActiveRun();
+    const seq = state.runSeq;
+    const ctrl = new AbortController();
+    state.runAbort = ctrl;
     state.isLoading = true;
-    $('runBtn').disabled = true;
     $('compareBtn').disabled = true;
     setStatus(`Memuat ${esc($('pairSelect').value)} ${esc(tf)} (${esc($('startDate').value)} s.d. ${esc($('endDate').value)}) dari /api/strategy-v2 ...`, 'loading');
 
     const t0 = performance.now();
     try {
       const url = buildUrl(readParams({ includeCandles: true }));
-      const resp = await fetch(url);
+      const resp = await fetch(url, { signal: ctrl.signal });
+      if (seq !== state.runSeq) return;
       const data = await resp.json();
+      if (seq !== state.runSeq) return;
       if (!resp.ok || !data.ok) {
         throw new Error(data.error || `HTTP ${resp.status}`);
       }
@@ -992,11 +1012,15 @@
       ].filter(Boolean).join('');
       setStatus(bannerHtml, warns.length ? 'warn' : '');
     } catch (err) {
+      if (err?.name === 'AbortError' || seq !== state.runSeq) return;
       setStatus(`Gagal menjalankan backtest: ${esc(err.message || err)}`, 'error');
     } finally {
-      state.isLoading = false;
-      $('runBtn').disabled = false;
-      $('compareBtn').disabled = false;
+      if (seq === state.runSeq) {
+        state.runAbort = null;
+        state.isLoading = false;
+        $('runBtn').disabled = false;
+        $('compareBtn').disabled = state.isComparing;
+      }
     }
   }
 
@@ -1140,6 +1164,9 @@
         } else if (id === 'markerMode') {
           refreshMarkersOnly();
         }
+        if (['pairSelect', 'tfSelect', 'startDate', 'endDate'].includes(id) && state.isLoading) {
+          cancelActiveRun('Parameter diubah saat memuat — klik ▶ Jalankan Backtest untuk memuat ulang.');
+        }
         saveFormState();
       });
     });
@@ -1187,6 +1214,9 @@
         else if (key === '2020') $('startDate').value = '2020-01-01';
         else if (key === '2010') $('startDate').value = '2010-01-01';
         updateTfLimitHint(true);
+        if (state.isLoading) {
+          cancelActiveRun('Rentang diubah saat memuat — klik ▶ Jalankan Backtest untuk memuat ulang.');
+        }
         saveFormState();
       });
     });

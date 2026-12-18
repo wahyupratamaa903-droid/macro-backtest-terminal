@@ -65,6 +65,7 @@ async function fetchTradingViewWindowWithRetry(fromISO, toISO, targetYear, { ret
 
         const matched = classifyEventCode(r.title, r.indicator, r.period);
         if (!matched) continue;
+        if (Number(r.importance ?? 0) < 0) continue;
 
         const prevStr = formatCalValue(r.previous, r.unit, r.scale, matched.code);
         const fcstStr = r.forecast !== null && r.forecast !== undefined

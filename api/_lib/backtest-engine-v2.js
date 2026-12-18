@@ -129,16 +129,23 @@ export function parseEventUtcSec(ev) {
 }
 
 function scoreEventQuality(ev) {
-  const hasVal = (v) => v !== null && v !== undefined && String(v).trim() !== '' && String(v).trim() !== '-';
-  const title = String(ev.event || ev.title || '').trim().toUpperCase();
-  let s = 0;
-  if (/NON-FARM|NONFARM|CPI Y\/Y|FED FUNDS|FEDERAL FUNDS/.test(title)) s += 6;
-  if (title.length > 6 && !/^(NFP|CPI|BUNGA|FOMC)$/.test(title)) s += 4;
-  if (hasVal(ev.actual)) s += 3;
-  if (hasVal(ev.forecast)) s += 2;
-  if (hasVal(ev.previous)) s += 2;
-  return s;
-}
+    const hasVal = (v) => v !== null && v !== undefined && String(v).trim() !== '' && String(v).trim() !== '-';
+    const title = String(ev.event || ev.title || '').trim().toUpperCase();
+    const source = String(ev.source || '');
+    let s = 0;
+    if (/FOREX\s*FACTORY/i.test(source) && hasVal(ev.actual)) s += 20;
+    if (ev.importance !== undefined && ev.importance !== null) {
+      const imp = Number(ev.importance);
+      if (imp >= 1) s += 4;
+      else if (imp < 0) s -= 10;
+    }
+    if (/NON-FARM|NONFARM|CPI Y\/Y|FED FUNDS|FEDERAL FUNDS/.test(title)) s += 6;
+    if (title.length > 6 && !/^(NFP|CPI|BUNGA|FOMC)$/.test(title)) s += 4;
+    if (hasVal(ev.actual)) s += 3;
+    if (hasVal(ev.forecast)) s += 2;
+    if (hasVal(ev.previous)) s += 2;
+    return s;
+  }
 
 export function dedupeMacroEvents(events, windowHours = 48) {
   const windowSec = windowHours * 3600;
