@@ -1611,6 +1611,18 @@ const INITIAL_BALANCE = 10000;
         attachPriceLines(pos);
         updateHudAndPositions(cur);
         return true;
+      },
+      closeById: (id, reason = 'AUTOPILOT') => {
+        const cur = allCandles[currentIndex];
+        const idx = openPositions.findIndex((p) => p.id === id);
+        if (!cur || idx === -1) return false;
+        const pos = openPositions[idx];
+        pushStateSnapshot();
+        const t = isLiveMode ? Math.floor(Date.now() / 1000) : cur.time;
+        closePosition(pos, cur.close, t, reason, true, false);
+        persistJournalNow(true);
+        updateHudAndPositions(cur);
+        return true;
       }
     };
 
