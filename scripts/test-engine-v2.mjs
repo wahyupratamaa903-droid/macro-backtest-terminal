@@ -138,34 +138,106 @@ assert.equal(formatWibFromUtcSec(Math.floor(Date.UTC(2024, 5, 13, 20, 0, 0) / 10
   assert.equal(res.trades[1].tradeStatus, 'SKIPPED_ACTIVE_POSITION');
 }
 
-// 11. DOJI + maxWaitBars accounting (ignoreDoji: true vs false)
+// 11. DOJI always neutral and counts toward maxWaitBars (ignoreDoji removed)
+{
+  const candles = [
+    bar(0, 2000, 2002, 1988, 1990), // news bearish
+    bar(1, 1990, 1992, 1988, 1990), // DOJI (counts as bar 1)
+    bar(2, 1990, 1996, 1989, 1995), // bullish pullback (bar 2)
+    bar(3, 1995, 1996, 1985, 1987), // bearish confirm (bar 3) -> SELL @ 1987
+    bar(4, 1987, 1989, 1980, 1982)
+  ];
+  const rExpire = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, maxWaitBars: 2 });
+  assert.equal(rExpire.summary.executedTrades, 0);
+  assert.equal(rExpire.trades[0].tradeStatus, 'EXPIRED_MAX_WAIT');
+
+  const rEnter = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, maxWaitBars: 3 });
+  assert.equal(rEnter.summary.executedTrades, 1);
+  assert.equal(rEnter.trades[0].entryPrice, 1987);
+}
+
+// 12. DOJI never falsely acts as pullback
 {
   const candles = [
     bar(0, 2000, 2002, 1988, 1990), // news bearish
     bar(1, 1990, 1992, 1988, 1990), // DOJI
-    bar(2, 1990, 1996, 1989, 1995), // bullish pullback
-    bar(3, 1995, 1996, 1985, 1987), // bearish confirm -> SELL @ 1987
-    bar(4, 1987, 1989, 1980, 1982)
-  ];
-  const rStrict = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, maxWaitBars: 2, ignoreDoji: false });
-  assert.equal(rStrict.summary.executedTrades, 0);
-  assert.equal(rStrict.trades[0].tradeStatus, 'EXPIRED_MAX_WAIT');
-
-  const rIgnore = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, maxWaitBars: 2, ignoreDoji: true });
-  assert.equal(rIgnore.summary.executedTrades, 1);
-  assert.equal(rIgnore.trades[0].entryPrice, 1987);
-}
-
-// 12. DOJI never falsely acts as pullback when ignoreDoji: false
-{
-  const candles = [
-    bar(0, 2000, 2002, 1988, 1990), // news bearish
-    bar(1, 1990, 1992, 1988, 1990), // DOJI (must NOT count as bullish pullback)
     bar(2, 1990, 1991, 1984, 1986)  // bearish
   ];
-  const r = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, ignoreDoji: false });
+  const r = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400 });
   assert.equal(r.summary.executedTrades, 0);
   assert.equal(r.trades[0].tradeStatus, 'PENDING_CONFIRM');
 }
 
-console.log('ALL 12 ENGINE V2 ASSERTION GROUPS PASSED!');
+// 13. M1_DRILLDOWN resolves ambiguous SL/TP bar accurately & flags fallback/ties
+{
+  const candles = [
+    bar(0, 2000, 2001, 1994, 1995), // news bearish pullback for BUY
+    bar(1, 1995, 2001, 1994, 2000), // bullish confirm -> BUY @ 2000 (SL 1980, TP 2040)
+    bar(2, 2000, 2045, 1975, 2030)  // ambiguous H4 bar: hits both SL & TP
+  ];
+  const baseCfg = { instrument: 'XAUUSD', slPips: 200, tpPips: 400, autoBe: false, intrabarMode: 'M1_DRILLDOWN' };
+  const evBuy = [ev('NFP', 0, '200K', '100K')];
+  const t2 = candles[2].time;
+
+  const rNoM1 = runBacktestV2(evBuy, candles, baseCfg);
+  assert.deepEqual(rNoM1.ambiguousBarTimes, [t2]);
+  assert.equal(rNoM1.trades[0].outcome, 'LOSS');
+  assert.equal(rNoM1.intrabarMeta.fallbackBars, 1);
+
+  const slFirst = new Map([[t2, [
+    { time: t2, closeTime: t2 + 60, open: 2000, high: 2005, low: 1975, close: 1978 },
+    { time: t2 + 60, closeTime: t2 + 120, open: 1978, high: 2045, low: 1978, close: 2030 }
+  ]]]);
+  const rSl = runBacktestV2(evBuy, candles, { ...baseCfg, intrabarM1Map: slFirst });
+  assert.equal(rSl.trades[0].outcome, 'LOSS');
+  assert.equal(rSl.intrabarMeta.m1ResolvedBars, 1);
+  assert.equal(rSl.intrabarMeta.fallbackBars, 0);
+
+  const tpFirst = new Map([[t2, [
+    { time: t2, closeTime: t2 + 60, open: 2000, high: 2045, low: 1998, close: 2042 },
+    { time: t2 + 60, closeTime: t2 + 120, open: 2042, high: 2042, low: 1975, close: 2030 }
+  ]]]);
+  const rTp = runBacktestV2(evBuy, candles, { ...baseCfg, intrabarM1Map: tpFirst });
+  assert.equal(rTp.trades[0].outcome, 'WIN');
+  assert.equal(rTp.intrabarMeta.m1ResolvedBars, 1);
+  assert.equal(rTp.intrabarMeta.m1TieBars, 0);
+
+  const tie1m = new Map([[t2, [
+    { time: t2, closeTime: t2 + 60, open: 2000, high: 2045, low: 1975, close: 2030 }
+  ]]]);
+  const rTie = runBacktestV2(evBuy, candles, { ...baseCfg, intrabarM1Map: tie1m });
+  assert.equal(rTie.trades[0].outcome, 'LOSS');
+  assert.equal(rTie.intrabarMeta.m1TieBars, 1);
+}
+
+// 14. Majority Filter Bulanan: 2B-2S tie follows latest news (no forced BUY)
+{
+  const candles = [];
+  for (let i = 0; i <= 50; i++) candles.push(bar(i, 2000, 2001, 1999, 2000));
+  const evs = [
+    ev('NFP', 0, '200K', '100K'),
+    ev('CPI', 1, '2.0%', '1.0%'),
+    ev('FOMC', 2, '4.50%', '5.00%'),
+    ev('NFP', 15, '200K', '300K')
+  ];
+  const r = runBacktestV2(evs, candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, monthlyMajorityFilter: true });
+  const last = r.trades[r.trades.length - 1];
+  assert.equal(last.monthScore, '2B-2S');
+  assert.equal(last.effectiveBias, 'SELL');
+  assert.equal(last.ruleApplied, 'SINGLE_NEWS_SIGNAL');
+}
+
+// 15. Consecutive same-direction candles keep waiting in WAIT_PULLBACK
+{
+  const candles = [
+    bar(0, 2000, 2002, 1988, 1990), // bearish news candle
+    bar(1, 1990, 1991, 1983, 1985), // bearish #2 (still WAIT_PULLBACK)
+    bar(2, 1985, 1993, 1984, 1992), // bullish pullback
+    bar(3, 1992, 1993, 1981, 1982)  // bearish confirm -> SELL @ 1982
+  ];
+  const r = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400 });
+  assert.equal(r.summary.executedTrades, 1);
+  assert.equal(r.trades[0].entryPrice, 1982);
+}
+
+console.log('ALL 15 ENGINE V2 ASSERTION GROUPS PASSED!');

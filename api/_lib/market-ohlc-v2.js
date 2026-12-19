@@ -293,3 +293,72 @@ export async function fetchMarketCandlesV2({
     candles
   };
 }
+
+export async function fetchM1WindowsV2({ instrument, barTimesSec, barSec, maxWindows = 40, concurrency = 4 }) {
+  const inst = resolveInstrument(instrument);
+  const uniqueTimes = [...new Set((barTimesSec || []).map(Number).filter((t) => Number.isFinite(t) && t > 0))].sort((a, b) => a - b);
+  const capped = uniqueTimes.slice(0, Math.max(0, maxWindows));
+  const truncated = uniqueTimes.length > capped.length;
+  const m1Map = new Map();
+  const failedTimes = [];
+
+  if (capped.length === 0) {
+    return { map: m1Map, requested: 0, fetched: 0, missing: 0, truncated, totalNeeded: uniqueTimes.length, failedTimes };
+  }
+
+  // Gabung bar berdekatan dalam rentang <= 24 jam (1440 menit < limit Dukascopy 2000)
+  const MAX_SPAN_SEC = 24 * 3600;
+  const groups = [];
+  for (const t of capped) {
+    const wEnd = t + barSec;
+    const last = groups[groups.length - 1];
+    if (last && (wEnd - last.startSec) <= MAX_SPAN_SEC) {
+      last.endSec = Math.max(last.endSec, wEnd);
+      last.times.push(t);
+    } else {
+      groups.push({ startSec: t, endSec: wEnd, times: [t] });
+    }
+  }
+
+  const results = await runWithConcurrency(groups, concurrency, async (g) => {
+    const res = await fetchDukascopyChunk({
+      symbol: inst.dukascopy,
+      interval: '1MIN',
+      chunkStartMs: g.startSec * 1000,
+      chunkEndMs: g.endSec * 1000 - 1,
+      decimals: inst.decimals,
+      barSec: 60,
+      retries: 2
+    });
+    return { group: g, res };
+  });
+
+  for (const { group, res } of results) {
+    if (!res.ok) {
+      for (const t of group.times) failedTimes.push(t);
+      continue;
+    }
+    const byTime = new Map();
+    for (const b of res.bars) {
+      if (b && Number.isFinite(b.time)) byTime.set(b.time, b);
+    }
+    const sorted = [...byTime.values()].sort((a, b) => a.time - b.time);
+    for (const t of group.times) {
+      const wEnd = t + barSec;
+      const slice = sorted.filter((b) => b.time >= t && b.time < wEnd);
+      if (slice.length > 0) m1Map.set(t, slice);
+      else failedTimes.push(t);
+    }
+  }
+
+  const fetched = capped.filter((t) => m1Map.has(t)).length;
+  return {
+    map: m1Map,
+    requested: capped.length,
+    fetched,
+    missing: capped.length - fetched,
+    truncated,
+    totalNeeded: uniqueTimes.length,
+    failedTimes
+  };
+}

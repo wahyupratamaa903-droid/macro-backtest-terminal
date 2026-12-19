@@ -112,8 +112,9 @@
         <div class="field">
           <label for="intrabarMode">Mode Intrabar</label>
           <select id="intrabarMode">
-            <option value="CONSERVATIVE" selected>CONSERVATIVE</option>
-            <option value="CANDLE_COLOR">CANDLE_COLOR</option>
+            <option value="M1_DRILLDOWN" selected>M1_DRILLDOWN (Cek M1 asli)</option>
+            <option value="CONSERVATIVE">CONSERVATIVE (Terburuk)</option>
+            <option value="CANDLE_COLOR">CANDLE_COLOR (Warna Candle)</option>
           </select>
         </div>
         <div class="field">
@@ -128,7 +129,6 @@
 
       <div class="checks-row">
         <label class="chk"><input id="autoBe" type="checkbox" checked /> Auto Breakeven</label>
-        <label class="chk"><input id="ignoreDoji" type="checkbox" checked /> Abaikan Doji (tak makan limit)</label>
         <label class="chk"><input id="cancelOnNextNews" type="checkbox" checked /> Batal saat news berikutnya</label>
         <label class="chk"><input id="monthlyMajorityFilter" type="checkbox" /> Majority Filter Bulanan</label>
         <label class="chk"><input id="autoReplay" type="checkbox" checked /> Auto-Replay chart setelah Run</label>
@@ -333,6 +333,6 @@
     </div>
   </main>
 
-  <script src="js/backtest-v2/app.js?v=20261218_5"></script>
+  <script src="js/backtest-v2/app.js?v=20261219_1"></script>
 </body>
 </html>

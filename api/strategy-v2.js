@@ -1,7 +1,7 @@
 import { fetchForexFactoryEvents } from './_lib/forexfactory-archive.js';
 import { fetchTradingViewRangeV2 } from './_lib/macro-calendar-v2.js';
 import { resolveInstrument, resolveTimeframe, runBacktestV2 } from './_lib/backtest-engine-v2.js';
-import { fetchMarketCandlesV2, TF_FETCH_META } from './_lib/market-ohlc-v2.js';
+import { fetchMarketCandlesV2, TF_FETCH_META, fetchM1WindowsV2 } from './_lib/market-ohlc-v2.js';
 
 const DAY_MS = 86400 * 1000;
 
@@ -116,7 +116,6 @@ export default async function handler(req, res) {
       beOffsetPips: p.beOffsetPips ? Number(p.beOffsetPips) : 0,
       maxWaitBars: p.maxWaitBars !== undefined ? Number(p.maxWaitBars) : (p.maxWait !== undefined ? Number(p.maxWait) : 0),
       cancelOnNextNews: parseBool(p.cancelOnNextNews, true),
-      ignoreDoji: parseBool(p.ignoreDoji, true),
       positionPolicy: p.positionPolicy || 'ALLOW_ALL',
       maxTradesPerMonth: p.maxTradesPerMonth ? Number(p.maxTradesPerMonth) : 0,
       intrabarMode: p.intrabarMode || 'CONSERVATIVE',
@@ -136,7 +135,61 @@ export default async function handler(req, res) {
       endUtcSec: Math.floor(rangeEndMs / 1000)
     };
 
-    const result = runBacktestV2(combinedEvents, priceData.candles, userConfig);
+    let result = runBacktestV2(combinedEvents, priceData.candles, userConfig);
+    let intrabarFeedNote = '';
+    const m1MergedMap = new Map();
+    const attemptedTimes = new Set();
+    let totalMissingM1 = 0;
+    let truncatedM1 = false;
+    const MAX_M1_WINDOWS = 40;
+
+    if (userConfig.intrabarMode === 'M1_DRILLDOWN' && tf.code !== 'M1') {
+      const tfBarSec = TF_FETCH_META[tf.code]?.barSec || 14400;
+      for (let pass = 0; pass < 3; pass++) {
+        const pending = (result.ambiguousBarTimes || []).filter((t) => !attemptedTimes.has(t));
+        if (pending.length === 0) break;
+        const remainingBudget = MAX_M1_WINDOWS - attemptedTimes.size;
+        if (remainingBudget <= 0) {
+          truncatedM1 = true;
+          break;
+        }
+        const batch = pending.slice(0, remainingBudget);
+        if (pending.length > remainingBudget) truncatedM1 = true;
+        for (const t of batch) attemptedTimes.add(t);
+
+        const m1Res = await fetchM1WindowsV2({
+          instrument: inst.code,
+          barTimesSec: batch,
+          barSec: tfBarSec,
+          maxWindows: remainingBudget,
+          concurrency: 4
+        });
+        for (const [k, v] of m1Res.map.entries()) m1MergedMap.set(k, v);
+        totalMissingM1 += m1Res.missing;
+        if (m1Res.truncated) truncatedM1 = true;
+
+        result = runBacktestV2(combinedEvents, priceData.candles, {
+          ...userConfig,
+          intrabarM1Map: m1MergedMap
+        });
+      }
+
+      const im = result.intrabarMeta || {};
+      const parts = [];
+      if (im.m1ResolvedBars > 0) parts.push(im.m1ResolvedBars + ' bar M1 akurat');
+      if (im.m1TieBars > 0) parts.push(im.m1TieBars + ' seri-1m');
+      if (im.fallbackBars > 0) parts.push(im.fallbackBars + ' fallback');
+      intrabarFeedNote = parts.length > 0 ? (' | M1-Check: ' + parts.join(', ')) : ' | M1-Check: 0 bentrok';
+      if (totalMissingM1 > 0) {
+        warnings.push('Data M1 tidak tersedia untuk ' + totalMissingM1 + ' candle bentrok (fallback CONSERVATIVE).');
+      }
+      if (truncatedM1) {
+        warnings.push('Candle bentrok melebihi batas ' + MAX_M1_WINDOWS + ' bar M1; sisanya memakai fallback CONSERVATIVE.');
+      }
+      if (im.m1TieBars > 0) {
+        warnings.push(im.m1TieBars + ' candle masih menyentuh SL/TP di menit M1 yang sama (fallback CONSERVATIVE).');
+      }
+    }
     const includeCandles = parseBool(p.includeCandles, true);
     const candlesFormat = String(p.candlesFormat || 'objects').toLowerCase();
 
@@ -175,7 +228,8 @@ export default async function handler(req, res) {
       dataMeta: {
         instrument: priceData.instrument,
         timeframe: priceData.timeframe,
-        feed: priceData.feed,
+        feed: priceData.feed + intrabarFeedNote,
+        intrabarMeta: result.intrabarMeta || null,
         newsSource: newsSourceLabel,
         requestedStartISO: new Date(rangeStartMs).toISOString(),
         requestedEndISO: new Date(rangeEndMs).toISOString(),

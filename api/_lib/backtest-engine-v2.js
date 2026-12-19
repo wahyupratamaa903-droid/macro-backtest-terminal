@@ -304,10 +304,10 @@ function applyBiasRules(events, config) {
     let ruleApplied = 'RAW_SIGNAL';
 
     if (monthlyMajorityFilter) {
-      if (buyVotes >= 2) {
+      if (buyVotes >= 2 && buyVotes > sellVotes) {
         effectiveBias = 'BUY';
         ruleApplied = evalRes.rawBias === 'SELL' ? 'OVERRIDE_2_OF_3' : 'MAJORITY_2_OF_3';
-      } else if (sellVotes >= 2) {
+      } else if (sellVotes >= 2 && sellVotes > buyVotes) {
         effectiveBias = 'SELL';
         ruleApplied = evalRes.rawBias === 'BUY' ? 'OVERRIDE_2_OF_3' : 'MAJORITY_2_OF_3';
       } else if (evalRes.rawBias === 'BUY' || evalRes.rawBias === 'SELL') {
@@ -352,7 +352,7 @@ function applyBiasRules(events, config) {
 }
 
 function findConfirmationSetup(ev, nextNewsUtcSec, candles, config) {
-  const { maxWaitBars, cancelOnNextNews, ignoreDoji } = config;
+  const { maxWaitBars, cancelOnNextNews } = config;
   const newsIdx = candles.findIndex((c) => c.closeTime > ev.newsUtcSec);
   if (newsIdx === -1) return { status: 'NO_FUTURE_CANDLE', newsIdx: -1 };
 
@@ -383,12 +383,10 @@ function findConfirmationSetup(ev, nextNewsUtcSec, candles, config) {
     lastCheckedIdx = i;
     const cc = candleColor(candles[i]);
     if (cc === 'DOJI') {
-      if (!ignoreDoji) {
         barsCounted += 1;
         if (maxWaitBars > 0 && barsCounted >= maxWaitBars) break;
+        continue;
       }
-      continue;
-    }
     barsCounted += 1;
 
     if (stage === 'WAIT_NEWS_DIRECTION') {
@@ -431,8 +429,65 @@ function findConfirmationSetup(ev, nextNewsUtcSec, candles, config) {
   };
 }
 
+function getM1Slice(m1Map, bar) {
+  if (!m1Map || !bar) return [];
+  const raw = typeof m1Map.get === 'function' ? m1Map.get(bar.time) : m1Map[bar.time];
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const endSec = bar.closeTime || (bar.time + 14400);
+  return raw.filter((b) => b && b.time >= bar.time && b.time < endSec).sort((a, b) => a.time - b.time);
+}
+
+function resolveBarWithM1(m1Bars, levels, ctx) {
+  const { isBuy, origSlPrice, tpPrice, beTriggerPrice, beStopPrice, autoBe } = levels;
+  let simBe = ctx.beTriggered;
+  let simBeIdx = ctx.beIdx;
+  let currentSl = ctx.currentSl;
+
+  for (let k = 0; k < m1Bars.length; k++) {
+    const mb = m1Bars[k];
+    if (!simBe) {
+      const mSl = isBuy ? mb.low <= origSlPrice : mb.high >= origSlPrice;
+      const mTp = isBuy ? mb.high >= tpPrice : mb.low <= tpPrice;
+      const mBe = autoBe && (isBuy ? mb.high >= beTriggerPrice : mb.low <= beTriggerPrice);
+      const mBeStop = autoBe && (isBuy ? mb.low <= beStopPrice : mb.high >= beStopPrice);
+
+      if (mSl && !mTp && !mBe) {
+        return { done: true, outcome: 'LOSS', exitPrice: origSlPrice, slPrice: origSlPrice, beTriggered: false, beIdx: -1, res: 'M1' };
+      }
+      if (mTp && !mSl && !(mBe && mBeStop)) {
+        return { done: true, outcome: 'WIN', exitPrice: tpPrice, slPrice: origSlPrice, beTriggered: false, beIdx: -1, res: 'M1' };
+      }
+      if ((mSl && mTp) || (mSl && mBe) || (mBe && mBeStop)) {
+        if (mSl) {
+          return { done: true, outcome: 'LOSS', exitPrice: origSlPrice, slPrice: origSlPrice, beTriggered: false, beIdx: -1, res: 'M1_TIE_CONSERVATIVE' };
+        }
+        return { done: true, outcome: 'BE', exitPrice: beStopPrice, slPrice: beStopPrice, beTriggered: true, beIdx: ctx.barIdx, res: 'M1_TIE_CONSERVATIVE' };
+      }
+      if (mBe) {
+        simBe = true;
+        simBeIdx = ctx.barIdx;
+        currentSl = beStopPrice;
+      }
+    } else {
+      const mBeStop = isBuy ? mb.low <= beStopPrice : mb.high >= beStopPrice;
+      const mTp = isBuy ? mb.high >= tpPrice : mb.low <= tpPrice;
+      if (mBeStop && mTp) {
+        return { done: true, outcome: 'BE', exitPrice: beStopPrice, slPrice: beStopPrice, beTriggered: true, beIdx: simBeIdx, res: 'M1_TIE_CONSERVATIVE' };
+      }
+      if (mBeStop) {
+        return { done: true, outcome: 'BE', exitPrice: beStopPrice, slPrice: beStopPrice, beTriggered: true, beIdx: simBeIdx, res: 'M1' };
+      }
+      if (mTp) {
+        return { done: true, outcome: 'WIN', exitPrice: tpPrice, slPrice: beStopPrice, beTriggered: true, beIdx: simBeIdx, res: 'M1' };
+      }
+    }
+  }
+  return { done: false, beTriggered: simBe, beIdx: simBeIdx, currentSl, res: 'M1' };
+}
+
 function resolveTradeOutcome(entryIdx, side, entryPrice, candles, inst, config) {
   const { slPips, tpPips, autoBe, beTriggerR, beOffsetPips, intrabarMode } = config;
+  const intrabarCtx = config._intrabarCtx || null;
   const isBuy = side === 'BUY';
   const slDist = slPips * inst.pipSize;
   const tpDist = tpPips * inst.pipSize;
@@ -453,8 +508,44 @@ function resolveTradeOutcome(entryIdx, side, entryPrice, candles, inst, config) 
       const hitOrigSl = isBuy ? bar.low <= origSlPrice : bar.high >= origSlPrice;
       const hitTp = isBuy ? bar.high >= tpPrice : bar.low <= tpPrice;
       const hitBe = autoBe && (isBuy ? bar.high >= beTriggerPrice : bar.low <= beTriggerPrice);
+      const hitBeStop = autoBe && (isBuy ? bar.low <= beStopPrice : bar.high >= beStopPrice);
 
-      if (intrabarMode === 'CONSERVATIVE') {
+      if (intrabarMode === 'M1_DRILLDOWN' && ((hitOrigSl && hitTp) || (hitOrigSl && hitBe) || (hitBe && hitBeStop))) {
+        const m1Bars = getM1Slice(intrabarCtx?.m1Map, bar);
+        if (m1Bars.length > 0) {
+          const m1Res = resolveBarWithM1(
+            m1Bars,
+            { isBuy, origSlPrice, tpPrice, beTriggerPrice, beStopPrice, autoBe },
+            { beTriggered, beIdx, currentSl, barIdx: i }
+          );
+          if (m1Res.done) {
+            if (intrabarCtx) {
+              if (m1Res.res === 'M1') intrabarCtx.m1ResolvedBars += 1;
+              else intrabarCtx.m1TieBars += 1;
+            }
+            return {
+              outcome: m1Res.outcome, exitIdx: i, exitPrice: m1Res.exitPrice,
+              pipsResult: m1Res.outcome === 'WIN' ? tpPips : (m1Res.outcome === 'BE' ? beOffsetPips : -slPips),
+              floatingPips: 0, origSlPrice, slPrice: m1Res.slPrice, tpPrice, beTriggerPrice,
+              beTriggered: m1Res.beTriggered, beIdx: m1Res.beIdx, durationBars: i - entryIdx,
+              intrabarResolution: m1Res.res
+            };
+          }
+          if (!(hitOrigSl || hitTp)) {
+            if (intrabarCtx) intrabarCtx.m1ResolvedBars += 1;
+            beTriggered = m1Res.beTriggered;
+            beIdx = m1Res.beIdx;
+            currentSl = m1Res.currentSl;
+            continue;
+          }
+          if (intrabarCtx) intrabarCtx.fallbackBars += 1;
+        } else if (intrabarCtx) {
+          intrabarCtx.ambiguousTimes.add(bar.time);
+          intrabarCtx.fallbackBars += 1;
+        }
+      }
+
+      if (intrabarMode === 'CONSERVATIVE' || intrabarMode === 'M1_DRILLDOWN') {
         if (hitOrigSl) {
           return {
             outcome: 'LOSS', exitIdx: i, exitPrice: origSlPrice, pipsResult: -slPips,
@@ -506,7 +597,35 @@ function resolveTradeOutcome(entryIdx, side, entryPrice, candles, inst, config) 
       const hitBeStop = isBuy ? bar.low <= beStopPrice : bar.high >= beStopPrice;
       const hitTp = isBuy ? bar.high >= tpPrice : bar.low <= tpPrice;
 
-      if (intrabarMode === 'CONSERVATIVE') {
+      if (intrabarMode === 'M1_DRILLDOWN' && hitBeStop && hitTp) {
+        const m1Bars = getM1Slice(intrabarCtx?.m1Map, bar);
+        if (m1Bars.length > 0) {
+          const m1Res = resolveBarWithM1(
+            m1Bars,
+            { isBuy, origSlPrice, tpPrice, beTriggerPrice, beStopPrice, autoBe },
+            { beTriggered, beIdx, currentSl, barIdx: i }
+          );
+          if (m1Res.done) {
+            if (intrabarCtx) {
+              if (m1Res.res === 'M1') intrabarCtx.m1ResolvedBars += 1;
+              else intrabarCtx.m1TieBars += 1;
+            }
+            return {
+              outcome: m1Res.outcome, exitIdx: i, exitPrice: m1Res.exitPrice,
+              pipsResult: m1Res.outcome === 'WIN' ? tpPips : beOffsetPips,
+              floatingPips: 0, origSlPrice, slPrice: beStopPrice, tpPrice, beTriggerPrice,
+              beTriggered: true, beIdx, durationBars: i - entryIdx,
+              intrabarResolution: m1Res.res
+            };
+          }
+          if (intrabarCtx) intrabarCtx.fallbackBars += 1;
+        } else if (intrabarCtx) {
+          intrabarCtx.ambiguousTimes.add(bar.time);
+          intrabarCtx.fallbackBars += 1;
+        }
+      }
+
+      if (intrabarMode === 'CONSERVATIVE' || intrabarMode === 'M1_DRILLDOWN') {
         if (hitBeStop) {
           return {
             outcome: 'BE', exitIdx: i, exitPrice: beStopPrice, pipsResult: beOffsetPips,
@@ -650,12 +769,11 @@ export function runBacktestV2(rawEvents, rawCandles, userConfig = {}) {
     beOffsetPips: Math.max(0, Number(userConfig.beOffsetPips || 0)),
     maxWaitBars: Math.max(0, Math.floor(Number(userConfig.maxWaitBars || 0))),
     cancelOnNextNews: userConfig.cancelOnNextNews !== false,
-    ignoreDoji: Boolean(userConfig.ignoreDoji),
     positionPolicy: ['ALLOW_ALL', 'SINGLE_ACTIVE', 'NO_OPPOSITE', 'SAME_DIR_AFTER_BE'].includes(userConfig.positionPolicy)
       ? userConfig.positionPolicy
       : 'ALLOW_ALL',
     maxTradesPerMonth: Math.max(0, Math.floor(Number(userConfig.maxTradesPerMonth || 0))),
-    intrabarMode: userConfig.intrabarMode === 'CANDLE_COLOR' ? 'CANDLE_COLOR' : 'CONSERVATIVE',
+    intrabarMode: ['CONSERVATIVE', 'CANDLE_COLOR', 'M1_DRILLDOWN'].includes(userConfig.intrabarMode) ? userConfig.intrabarMode : 'CONSERVATIVE',
     trendFilter: {
       enabled: Boolean(userConfig.trendFilter?.enabled),
       emaPeriod: Math.max(5, Math.floor(Number(userConfig.trendFilter?.emaPeriod || 200)))
@@ -671,6 +789,15 @@ export function runBacktestV2(rawEvents, rawCandles, userConfig = {}) {
     startUtcSec: userConfig.startUtcSec ? Number(userConfig.startUtcSec) : null,
     endUtcSec: userConfig.endUtcSec ? Number(userConfig.endUtcSec) : null
   };
+
+  const intrabarCtx = {
+    m1Map: userConfig.intrabarM1Map || null,
+    ambiguousTimes: new Set(),
+    m1ResolvedBars: 0,
+    m1TieBars: 0,
+    fallbackBars: 0
+  };
+  Object.defineProperty(config, '_intrabarCtx', { value: intrabarCtx, enumerable: false });
 
   const candles = normalizeCandlesUtc(rawCandles, tf.sec);
   const emaSeries = config.trendFilter.enabled ? computeEmaSeries(candles, config.trendFilter.emaPeriod) : null;
@@ -878,6 +1005,14 @@ export function runBacktestV2(rawEvents, rawCandles, userConfig = {}) {
   }));
 
   return {
+    ambiguousBarTimes: [...intrabarCtx.ambiguousTimes].sort((a, b) => a - b),
+    intrabarMeta: {
+      mode: config.intrabarMode,
+      ambiguousBars: intrabarCtx.ambiguousTimes.size,
+      m1ResolvedBars: intrabarCtx.m1ResolvedBars,
+      m1TieBars: intrabarCtx.m1TieBars,
+      fallbackBars: intrabarCtx.fallbackBars
+    },
     ok: true,
     timezone: 'UTC internal / WIB display (UTC+7)',
     config,

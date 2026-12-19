@@ -21,7 +21,7 @@
   ];
 
   const PERSIST_CHECK_IDS = [
-    'autoBe', 'ignoreDoji', 'cancelOnNextNews', 'monthlyMajorityFilter', 'autoReplay'
+    'autoBe', 'cancelOnNextNews', 'monthlyMajorityFilter', 'autoReplay'
   ];
 
   const SPEED_CONFIG = {
@@ -237,7 +237,6 @@
       maxTradesPerMonth: $('maxTradesPerMonth').value,
       autoBe: $('autoBe').checked ? '1' : '0',
       cancelOnNextNews: $('cancelOnNextNews').checked ? '1' : '0',
-      ignoreDoji: $('ignoreDoji').checked ? '1' : '0',
       monthlyMajorityFilter: $('monthlyMajorityFilter').checked ? '1' : '0',
       includeCandles: includeCandles ? '1' : '0',
       candlesFormat: 'tuples'
