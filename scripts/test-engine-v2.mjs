@@ -52,9 +52,10 @@ assert.equal(formatWibFromUtcSec(Math.floor(Date.UTC(2024, 5, 13, 20, 0, 0) / 10
 // 4. SELL + bullish news bar -> wait bearish confirm directly
 {
   const candles = [
-    bar(0, 2000, 2012, 1998, 2010), // news bullish (pullback done!)
-    bar(1, 2010, 2015, 2004, 2006), // bearish confirm -> SELL @ 2006
-    bar(2, 2006, 2008, 1960, 1965)  // hits TP 400 pips (1966)
+    bar(0, 2005, 2008, 1998, 2000), // news candle (dilewati)
+    bar(1, 2000, 2012, 1998, 2010), // bullish pullback (after news)
+    bar(2, 2010, 2015, 2004, 2006), // bearish confirm -> SELL @ 2006
+    bar(3, 2006, 2008, 1960, 1965)  // hits TP 400 pips (1966)
   ];
   const res = runBacktestV2([ev('NFP', 0, '100K', '200K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, autoBe: false });
   assert.equal(res.trades[0].entryPrice, 2006);
@@ -80,9 +81,10 @@ assert.equal(formatWibFromUtcSec(Math.floor(Date.UTC(2024, 5, 13, 20, 0, 0) / 10
 // 6. BUY + bearish news bar -> wait bullish confirm directly + EURUSD 5-decimal precision
 {
   const candles = [
-    bar(0, 1.08100, 1.08120, 1.07950, 1.07980), // news bearish
-    bar(1, 1.07980, 1.08020, 1.07970, 1.08000), // bullish confirm -> BUY @ 1.08000
-    bar(2, 1.08000, 1.08520, 1.07990, 1.08510)  // hits TP 50 pips (1.08500)
+    bar(0, 1.08120, 1.08150, 1.08080, 1.08100), // news candle (dilewati)
+    bar(1, 1.08100, 1.08120, 1.07950, 1.07980), // bearish pullback (after news)
+    bar(2, 1.07980, 1.08020, 1.07970, 1.08000), // bullish confirm -> BUY @ 1.08000
+    bar(3, 1.08000, 1.08520, 1.07990, 1.08510)  // hits TP 50 pips (1.08500)
   ];
   const res = runBacktestV2([ev('CPI', 0, '3.5%', '3.0%')], candles, { instrument: 'EURUSD', slPips: 25, tpPips: 50, autoBe: false });
   assert.equal(res.trades[0].entryPrice, 1.08);
@@ -95,9 +97,10 @@ assert.equal(formatWibFromUtcSec(Math.floor(Date.UTC(2024, 5, 13, 20, 0, 0) / 10
 // 7. Same-bar SL & TP in CONSERVATIVE mode -> LOSS
 {
   const candles = [
-    bar(0, 2000, 2005, 1990, 1992),
-    bar(1, 1992, 1998, 1991, 1997), // BUY @ 1997
-    bar(2, 1997, 2050, 1970, 2040)  // hits both SL (1977) and TP (2037)
+    bar(0, 2002, 2004, 1999, 2000), // news candle (dilewati)
+    bar(1, 2000, 2005, 1990, 1992), // bearish pullback (after news)
+    bar(2, 1992, 1998, 1991, 1997), // BUY @ 1997
+    bar(3, 1997, 2050, 1970, 2040)  // hits both SL (1977) and TP (2037)
   ];
   const res = runBacktestV2([ev('NFP', 0, '200K', '100K')], candles, { instrument: 'XAUUSD', slPips: 200, tpPips: 400, intrabarMode: 'CONSERVATIVE' });
   assert.equal(res.trades[0].outcome, 'LOSS');
@@ -171,13 +174,14 @@ assert.equal(formatWibFromUtcSec(Math.floor(Date.UTC(2024, 5, 13, 20, 0, 0) / 10
 // 13. M1_DRILLDOWN resolves ambiguous SL/TP bar accurately & flags fallback/ties
 {
   const candles = [
-    bar(0, 2000, 2001, 1994, 1995), // news bearish pullback for BUY
-    bar(1, 1995, 2001, 1994, 2000), // bullish confirm -> BUY @ 2000 (SL 1980, TP 2040)
-    bar(2, 2000, 2045, 1975, 2030)  // ambiguous H4 bar: hits both SL & TP
+    bar(0, 2002, 2005, 1999, 2000), // news candle (dilewati)
+    bar(1, 2000, 2001, 1994, 1995), // bearish pullback for BUY
+    bar(2, 1995, 2001, 1994, 2000), // bullish confirm -> BUY @ 2000 (SL 1980, TP 2040)
+    bar(3, 2000, 2045, 1975, 2030)  // ambiguous H4 bar: hits both SL & TP
   ];
   const baseCfg = { instrument: 'XAUUSD', slPips: 200, tpPips: 400, autoBe: false, intrabarMode: 'M1_DRILLDOWN' };
   const evBuy = [ev('NFP', 0, '200K', '100K')];
-  const t2 = candles[2].time;
+  const t2 = candles[3].time;
 
   const rNoM1 = runBacktestV2(evBuy, candles, baseCfg);
   assert.deepEqual(rNoM1.ambiguousBarTimes, [t2]);
@@ -240,4 +244,34 @@ assert.equal(formatWibFromUtcSec(Math.floor(Date.UTC(2024, 5, 13, 20, 0, 0) / 10
   assert.equal(r.trades[0].entryPrice, 1982);
 }
 
-console.log('ALL 15 ENGINE V2 ASSERTION GROUPS PASSED!');
+// 16. News candle itself is skipped (even if opposite color) — mirrors NFP 2024-01-05
+{
+  const candles = [
+    bar(0, 2040, 2060, 2033, 2055), // news candle H4 (Hijau) -> dilewati
+    bar(1, 2055, 2056, 2044, 2045), // #1 setelah news (Merah) -> WAIT_PULLBACK
+    bar(2, 2045, 2047, 2043, 2045), // Doji -> tetap WAIT_PULLBACK
+    bar(3, 2045, 2046, 2035, 2036), // Merah -> tetap WAIT_PULLBACK
+    bar(4, 2036, 2037, 2019, 2020), // Merah -> tetap WAIT_PULLBACK
+    bar(5, 2020, 2036, 2019, 2034), // Hijau -> WAIT_CONFIRM
+    bar(6, 2034, 2035, 2028, 2030)  // Merah -> ENTRY SELL @ 2030
+  ];
+  const r = runBacktestV2([ev('NFP', 0, '173K', '216K')], candles, { instrument: 'XAUUSD', slPips: 250, tpPips: 250, autoBe: false });
+  assert.equal(r.summary.executedTrades, 1);
+  assert.equal(r.trades[0].effectiveBias, 'SELL');
+  assert.equal(r.trades[0].newsCandleTimeSec, candles[0].time);
+  assert.equal(r.trades[0].entryCandleTimeSec, candles[6].time);
+  assert.equal(r.trades[0].entryPrice, 2030);
+
+  // Cabang sebaliknya: candle #1 setelah news langsung Hijau -> tunggu 1 Merah -> SELL
+  const c2 = [
+    bar(0, 2055, 2056, 2044, 2045), // news candle H4 (Merah) -> dilewati
+    bar(1, 2045, 2054, 2044, 2052), // #1 setelah news (Hijau) -> WAIT_CONFIRM
+    bar(2, 2052, 2053, 2040, 2042)  // Merah -> ENTRY SELL @ 2042
+  ];
+  const r2 = runBacktestV2([ev('NFP', 0, '173K', '216K')], c2, { instrument: 'XAUUSD', slPips: 250, tpPips: 250, autoBe: false });
+  assert.equal(r2.summary.executedTrades, 1);
+  assert.equal(r2.trades[0].entryCandleTimeSec, c2[2].time);
+  assert.equal(r2.trades[0].entryPrice, 2042);
+}
+
+console.log('ALL 16 ENGINE V2 ASSERTION GROUPS PASSED!');

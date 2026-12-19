@@ -364,18 +364,11 @@ function findConfirmationSetup(ev, nextNewsUtcSec, candles, config) {
     const nextIdx = candles.findIndex((c) => c.closeTime > nextNewsUtcSec);
     if (nextIdx > newsIdx) cancelIdx = nextIdx;
   }
-  const nc = candleColor(candles[newsIdx]);
+  // Candle tempat news rilis (newsIdx) dilewati dari evaluasi arah/pullback;
+  // evaluasi selalu dimulai dari candle penuh berikutnya (newsIdx + 1).
   let stage = 'WAIT_NEWS_DIRECTION';
   let pullbackIdx = -1;
   let impulseIdx = -1;
-
-  if (nc === confirmColor) {
-    stage = 'WAIT_PULLBACK';
-    impulseIdx = newsIdx;
-  } else if (nc === pullbackColor) {
-    stage = 'WAIT_CONFIRM';
-    pullbackIdx = newsIdx;
-  }
 
   let barsCounted = 0;
   let lastCheckedIdx = newsIdx;
