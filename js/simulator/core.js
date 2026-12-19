@@ -1393,7 +1393,7 @@ const INITIAL_BALANCE = 10000;
         });
         const json = await res.json();
         if (!json.ok) throw new Error(json.error || 'Gagal menyimpan');
-        const link = `${window.location.origin}/xau-strategy.html?share=${json.item.id}`;
+        const link = `${window.location.origin}/simulator.html?share=${json.item.id}`;
         navigator.clipboard?.writeText(link).catch(() => {});
         showToast(`Tersimpan ke Neon (#${json.item.id}) & tautan disalin!`);
       } catch (err) {
