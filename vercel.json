@@ -10,5 +10,17 @@
     "api/*.js": {
       "includeFiles": "api/_data/**"
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/xau-strategy.html",
+      "destination": "/backtest-v2.html",
+      "permanent": true
+    },
+    {
+      "source": "/xau-strategy",
+      "destination": "/backtest-v2.html",
+      "permanent": true
+    }
+  ]
 }

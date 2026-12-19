@@ -709,3 +709,77 @@ html, body {
   .controls-grid { grid-template-columns: minmax(0, 1fr); }
   .actions-left { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* === Performa per Berita & Statistik Lanjutan (migrasi dari Autopilot H4) === */
+.v2x-section { display: flex; flex-direction: column; gap: 12px; }
+.v2x-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.v2x-acct-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.v2x-acct-field { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+.v2x-acct-field input {
+  width: 96px; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+  font-family: var(--mono); font-size: 12px; font-weight: 600;
+}
+.v2x-acct-field input#v2PipValue { width: 72px; }
+.v2x-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 14px 8px; }
+.v2x-muted { color: var(--muted); font-weight: 400; font-size: 11px; }
+.v2x-hl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.v2x-hl {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 3px;
+}
+.v2x-hl-win { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.06); }
+.v2x-hl-loss { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.06); }
+.v2x-hl-k { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
+.v2x-hl-v { font-size: 15px; font-weight: 800; font-family: var(--mono); }
+.v2x-hl-s { font-size: 11px; color: var(--text); opacity: 0.85; font-family: var(--mono); }
+.v2x-news-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.v2x-news-card {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.v2x-news-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.v2x-news-title { font-size: 13px; font-weight: 700; }
+.v2x-news-badge {
+  font-family: var(--mono); font-size: 12px; font-weight: 700;
+  padding: 3px 9px; border-radius: 999px; background: rgba(148, 163, 184, 0.14);
+}
+.v2x-news-badge.pos { background: rgba(34, 197, 94, 0.14); }
+.v2x-news-badge.neg { background: rgba(239, 68, 68, 0.14); }
+.v2x-bar {
+  height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.18);
+  overflow: hidden; display: flex; width: 100%;
+}
+.v2x-bar-win { background: var(--green); height: 100%; display: block; }
+.v2x-bar-loss { background: var(--red); height: 100%; display: block; }
+.v2x-news-mid {
+  display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+  font-family: var(--mono); font-size: 11px; font-weight: 600;
+}
+.v2x-be { color: var(--amber); }
+.v2x-news-foot {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px;
+  font-size: 11px; color: var(--muted); font-family: var(--mono);
+  padding-top: 6px; border-top: 1px solid rgba(30, 45, 74, 0.8);
+}
+.v2x-news-foot b { color: var(--text); }
+.v2x-subhead { font-size: 13px; font-weight: 700; margin-top: 14px; margin-bottom: 8px; }
+.v2x-top3-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.v2x-metrics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.v2x-stat-box {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 3px;
+}
+.v2x-center { align-items: center; text-align: center; }
+.v2x-k { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
+.v2x-v { font-size: 15px; font-weight: 800; font-family: var(--mono); }
+.v2x-k-sm { font-size: 11px; color: var(--muted); }
+.v2x-v-sm { font-size: 14px; font-weight: 700; font-family: var(--mono); word-break: break-word; }
+.v2x-section .pos { color: var(--green); }
+.v2x-section .neg { color: var(--red); }
+@media (max-width: 480px) {
+  .v2x-hl-grid { grid-template-columns: 1fr; }
+  .v2x-v { font-size: 13px; }
+  .v2x-v-sm { font-size: 12px; }
+}

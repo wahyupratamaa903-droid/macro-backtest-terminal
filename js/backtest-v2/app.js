@@ -1077,6 +1077,9 @@
       renderEquityChart(data.trades || []);
       renderYearlyTable(data.yearlyBreakdown || []);
       renderCatalystTable(data.byCatalyst || []);
+      if (typeof window.renderV2ExtraAnalytics === 'function') {
+        window.renderV2ExtraAnalytics(data.trades || [], data.summary || {});
+      }
       applyTradeFilters();
 
       if ($('autoReplay').checked && state.candles.length > 0) {
