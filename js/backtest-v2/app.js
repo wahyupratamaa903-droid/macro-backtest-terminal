@@ -521,55 +521,57 @@
   }
 
   function drawActiveTradeLines(curTime, dec) {
-    let active = null;
-    for (let i = state.replay.tradesPrepared.length - 1; i >= 0; i--) {
+    const actives = [];
+    for (let i = 0; i < state.replay.tradesPrepared.length; i++) {
       const item = state.replay.tradesPrepared[i];
       if (item.entryTime <= curTime && (!item.exitTime || item.exitTime > curTime)) {
-        active = item;
-        break;
+        actives.push(item);
       }
     }
-    const isBe = active && active.beTime && curTime >= active.beTime;
-    const key = active ? `${active.entryTime}|${isBe ? 1 : 0}` : 'NONE';
-    if (key === state.replay.lastActiveKey) return active;
-
+    const key = actives.length
+      ? actives.map((a) => `${a.entryTime}|${a.beTime && curTime >= a.beTime ? 1 : 0}`).join(',')
+      : 'NONE';
+    if (key === state.replay.lastActiveKey) return actives;
     state.replay.lastActiveKey = key;
     clearPriceLines();
-    if (!active || !state.candleSeries) return active;
-
-    const tr = active.tr;
-    if (Number.isFinite(Number(tr.entryPrice))) {
-      state.priceLines.push(state.candleSeries.createPriceLine({
-        price: Number(tr.entryPrice),
-        color: '#38bdf8',
-        lineWidth: 1,
-        lineStyle: 2,
-        axisLabelVisible: true,
-        title: `ENTRY ${tr.effectiveBias}`
-      }));
+    if (!actives.length || !state.candleSeries) return actives;
+    for (const active of actives) {
+      const tr = active.tr;
+      const isBe = active.beTime && curTime >= active.beTime;
+      const tag = tr.code || 'NEWS';
+      if (Number.isFinite(Number(tr.entryPrice))) {
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: Number(tr.entryPrice),
+          color: '#38bdf8',
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: `${tag} ${tr.effectiveBias}`
+        }));
+      }
+      const slVal = isBe ? Number(tr.slPrice ?? tr.entryPrice) : Number(tr.origSlPrice ?? tr.slPrice);
+      if (Number.isFinite(slVal)) {
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: slVal,
+          color: isBe ? '#f59e0b' : '#ef4444',
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: isBe ? `${tag} SL (BE)` : `${tag} SL`
+        }));
+      }
+      if (Number.isFinite(Number(tr.tpPrice))) {
+        state.priceLines.push(state.candleSeries.createPriceLine({
+          price: Number(tr.tpPrice),
+          color: '#22c55e',
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: `${tag} TP`
+        }));
+      }
     }
-    const slVal = isBe ? Number(tr.slPrice ?? tr.entryPrice) : Number(tr.origSlPrice ?? tr.slPrice);
-    if (Number.isFinite(slVal)) {
-      state.priceLines.push(state.candleSeries.createPriceLine({
-        price: slVal,
-        color: isBe ? '#f59e0b' : '#ef4444',
-        lineWidth: 1,
-        lineStyle: 2,
-        axisLabelVisible: true,
-        title: isBe ? 'SL (BE)' : 'SL'
-      }));
-    }
-    if (Number.isFinite(Number(tr.tpPrice))) {
-      state.priceLines.push(state.candleSeries.createPriceLine({
-        price: Number(tr.tpPrice),
-        color: '#22c55e',
-        lineWidth: 1,
-        lineStyle: 2,
-        axisLabelVisible: true,
-        title: 'TP'
-      }));
-    }
-    return active;
+    return actives;
   }
 
   function renderReplayAt(idx, { follow = true } = {}) {
@@ -597,7 +599,7 @@
       state.replay.lastMarkerKey = key;
     }
 
-    const active = drawActiveTradeLines(curTime, dec);
+    const actives = drawActiveTradeLines(curTime, dec);
     updateReplayNewsToast(clamped);
 
     let wins = 0;
@@ -620,8 +622,10 @@
       slider.value = String(clamped);
     }
 
-    const activeTxt = active
-      ? ` | Posisi: ${active.tr.code} ${active.tr.effectiveBias} @ ${fmtPrice(active.tr.entryPrice, dec)}`
+    const activeTxt = actives.length
+      ? (actives.length === 1
+          ? ` | Posisi: ${actives[0].tr.code} ${actives[0].tr.effectiveBias} @ ${fmtPrice(actives[0].tr.entryPrice, dec)}`
+          : ` | ${actives.length} Posisi: ` + actives.map((a) => `${a.tr.code} ${a.tr.effectiveBias} @ ${fmtPrice(a.tr.entryPrice, dec)}`).join(', '))
       : '';
     $('replayStatus').textContent =
       `Bar ${clamped + 1}/${state.candles.length} • ${fmtBarRangeWib(curTime)} • ${fmtPrice(curBar.close, dec)} • ${wins}W/${be}B/${losses}L (${fmtPips(net)} pips)${activeTxt}`;
@@ -632,6 +636,7 @@
           from: Math.max(0, clamped - 55),
           to: clamped + 12
         });
+        state.priceChart.priceScale('right').applyOptions({ autoScale: true });
       } catch (_) {}
     }
   }
@@ -950,7 +955,7 @@
           lineWidth: 1,
           lineStyle: 2,
           axisLabelVisible: true,
-          title: `ENTRY ${tr.effectiveBias}`
+          title: `${tr.code || 'NEWS'} ${tr.effectiveBias}`
         })
       );
       if (Number.isFinite(Number(tr.slPrice))) {
@@ -961,7 +966,7 @@
             lineWidth: 1,
             lineStyle: 2,
             axisLabelVisible: true,
-            title: tr.beTriggered ? 'SL (BE)' : 'SL'
+            title: tr.beTriggered ? `${tr.code || 'NEWS'} SL (BE)` : `${tr.code || 'NEWS'} SL`
           })
         );
       }
@@ -973,7 +978,7 @@
             lineWidth: 1,
             lineStyle: 2,
             axisLabelVisible: true,
-            title: 'TP'
+            title: `${tr.code || 'NEWS'} TP`
           })
         );
       }
