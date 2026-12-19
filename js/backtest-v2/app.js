@@ -426,6 +426,29 @@
     return { markers, key: `${mode}|${entries}|${exits}` };
   }
 
+  function getActiveBarSec() {
+    const map = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400 };
+    const tfEl = $('timeframe');
+    const code = tfEl ? String(tfEl.value || '').toUpperCase() : '';
+    if (map[code]) return map[code];
+    let minDiff = Infinity;
+    const arr = state.candles || [];
+    for (let i = 1; i < Math.min(arr.length, 40); i++) {
+      const d = arr[i].time - arr[i - 1].time;
+      if (d > 0 && d < minDiff) minDiff = d;
+    }
+    return Number.isFinite(minDiff) ? minDiff : 14400;
+  }
+
+  function fmtBarRangeWib(openSec) {
+    const openTxt = fmtWib(openSec);
+    const closeTxt = fmtWib(openSec + getActiveBarSec());
+    if (/^\d{4}-\d{2}-\d{2} /.test(openTxt) && openTxt.slice(0, 10) === closeTxt.slice(0, 10)) {
+      return openTxt + '→' + closeTxt.slice(11) + ' WIB';
+    }
+    return openTxt + '→' + closeTxt + ' WIB';
+  }
+
   function prepareReplayNews(trades) {
     return (trades || [])
       .map((tr) => {
@@ -461,15 +484,15 @@
       return;
     }
     const { tr, newsIdx } = matched;
-    const isNow = curIdx === newsIdx;
-    const key = tr.dateISO + '|' + tr.timeWIB + '|' + tr.code + '|' + (isNow ? '1' : '0');
+    const barsAgo = curIdx - newsIdx;
+    const isNow = barsAgo === 0;
+    const key = tr.dateISO + '|' + tr.timeWIB + '|' + tr.code + '|' + barsAgo;
     if (key === state.replay.lastToastKey) return;
     state.replay.lastToastKey = key;
 
     const bias = String(tr.effectiveBias || '').toUpperCase();
     const cls = bias === 'BUY' ? 'buy' : (bias === 'SELL' ? 'sell' : 'neutral');
     const statusTxt = tr.tradeStatus === 'EXECUTED' ? (bias || 'EXEC') : String(tr.tradeStatus || 'INFO');
-    const barsAgo = curIdx - newsIdx;
     const timingTxt = isNow ? 'BARU RILIS DI CANDLE INI' : (barsAgo + ' bar lalu');
 
     el.className = 'news-toast ' + cls;
@@ -601,7 +624,7 @@
       ? ` | Posisi: ${active.tr.code} ${active.tr.effectiveBias} @ ${fmtPrice(active.tr.entryPrice, dec)}`
       : '';
     $('replayStatus').textContent =
-      `Bar ${clamped + 1}/${state.candles.length} • ${fmtWib(curTime)} WIB • ${fmtPrice(curBar.close, dec)} • ${wins}W/${be}B/${losses}L (${fmtPips(net)} pips)${activeTxt}`;
+      `Bar ${clamped + 1}/${state.candles.length} • ${fmtBarRangeWib(curTime)} • ${fmtPrice(curBar.close, dec)} • ${wins}W/${be}B/${losses}L (${fmtPips(net)} pips)${activeTxt}`;
 
     if (follow && state.priceChart) {
       try {
