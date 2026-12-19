@@ -194,6 +194,9 @@
     ses.openPositions = live.openPositions;
     ses.appliedStartIso = live.appliedStartIso;
     ses.appliedEndIso = live.appliedEndIso;
+    ses.rangeKey = (live.appliedStartIso && live.appliedEndIso) ? `${live.appliedStartIso}|${live.appliedEndIso}` : '';
+    ses.peakEquity = Number.isFinite(live.peakEquity) ? live.peakEquity : ses.initialBalance;
+    ses.maxDrawdownPct = Number.isFinite(live.maxDrawdownPct) ? live.maxDrawdownPct : 0;
     ses.currentIndex = live.currentIndex;
     ses.rangeStartCursor = live.rangeStartCursor;
     ses.updatedAt = new Date().toISOString();
@@ -742,7 +745,7 @@
       bridgeApply(activeObj, false);
       renderSessionSelectorUI();
       if (typeof applySelectedDateRange === 'function') {
-        try { applySelectedDateRange(false); } catch (_) {}
+        try { window.__BYPASS_RANGE_CONFIRM__ = true; try { applySelectedDateRange(false); } finally { window.__BYPASS_RANGE_CONFIRM__ = false; } } catch (_) {}
       }
     }, 1100);
   }

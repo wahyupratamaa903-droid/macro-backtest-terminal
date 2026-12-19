@@ -88,6 +88,7 @@
     if (!card) return;
     const canvas = card.querySelector('canvas');
     if (!canvas || !canvas.getContext) return;
+    window.__MYFXBOOK_OWNS_CANVAS__ = true;
 
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.max(260, Math.floor(rect.width || canvas.clientWidth || 320));
@@ -178,13 +179,19 @@
     return ext;
   }
 
+  window.__REFRESH_MYFXBOOK_ANALYTICS__ = renderAllMyfxbookAnalytics;
   function renderAllMyfxbookAnalytics(explicitInitBal, explicitTrades) {
     try {
       const ddEl = document.getElementById('statDD');
       const card = ddEl ? ddEl.closest('.card') : null;
       const ses = getActiveSessionSnapshot();
       const initBal = Number(explicitInitBal ?? ses.initialBalance) || 10000;
-      const trades = resolveCleanTrades(explicitTrades);
+      const trades = resolveCleanTrades(explicitTrades).slice();
+      if (trades.length > 1) {
+        const tFirst = parseEpochSec(trades[0].exitTime ?? trades[0].entryTime) || 0;
+        const tLast = parseEpochSec(trades[trades.length - 1].exitTime ?? trades[trades.length - 1].entryTime) || 0;
+        if (tFirst > 0 && tLast > 0 && tFirst > tLast) trades.reverse();
+      }
 
       let wins = 0;
       let grossProfit = 0;
@@ -211,7 +218,8 @@
         const tr = trades[i];
         const pnl = Number.isFinite(Number(tr.pnl ?? tr.profit)) ? Number(tr.pnl ?? tr.profit) : 0;
         const pips = Number.isFinite(Number(tr.pips)) ? Number(tr.pips) : 0;
-        const bars = (Number.isFinite(Number(tr.bars)) && Number(tr.bars) > 0) ? Number(tr.bars) : 1;
+        const rawBars = Number(tr.bars ?? tr.barsHeld ?? tr.durationBars);
+        const bars = (Number.isFinite(rawBars) && rawBars > 0) ? rawBars : 1;
         const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? 'BUY').toUpperCase();
         const isSell = dirRaw.includes('SELL');
 
@@ -284,7 +292,24 @@
         pipsEl.style.color = netPips >= 0 ? '#34d399' : '#f87171';
       }
       if (pfEl) pfEl.textContent = pf.toFixed(2);
-      if (ddEl) ddEl.textContent = `${maxDdPct.toFixed(2)}%`;
+      const liveM = (typeof window !== 'undefined' && window.__SIM_LIVE_METRICS__) ? window.__SIM_LIVE_METRICS__ : null;
+      const hasOpenLive = !!(liveM && liveM.openCount > 0 && Number.isFinite(liveM.equity));
+      if (hasOpenLive) {
+        equityCurve.push(liveM.equity);
+        if (liveM.equity > peakBal) peakBal = liveM.equity;
+        if (peakBal > 0) {
+          const liveDd = ((peakBal - liveM.equity) / peakBal) * 100;
+          if (liveDd > maxDdPct) maxDdPct = liveDd;
+        }
+      }
+      let effectiveMaxDdPct = maxDdPct;
+      if (totalCount === 0 && !hasOpenLive) {
+        effectiveMaxDdPct = 0;
+      } else if (liveM && Number.isFinite(liveM.maxDrawdownPct) && liveM.maxDrawdownPct > effectiveMaxDdPct) {
+        effectiveMaxDdPct = liveM.maxDrawdownPct;
+      }
+
+      if (ddEl) ddEl.textContent = `${effectiveMaxDdPct.toFixed(2)}%`;
       if (tradesEl) tradesEl.textContent = String(totalCount);
       if (holdEl) holdEl.textContent = `${avgBars.toFixed(1)} bar`;
 

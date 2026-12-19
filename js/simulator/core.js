@@ -375,6 +375,10 @@ const INITIAL_BALANCE = 10000;
             balance = Number.isFinite(data.balance) ? data.balance : INITIAL_BALANCE;
             peakEquity = Number.isFinite(data.peakEquity) ? data.peakEquity : Math.max(INITIAL_BALANCE, balance);
             maxDrawdownPct = Number.isFinite(data.maxDrawdownPct) ? data.maxDrawdownPct : 0;
+            if (closedTrades.length === 0 && openPositions.length === 0) {
+              peakEquity = Math.max(INITIAL_BALANCE, balance);
+              maxDrawdownPct = 0;
+            }
             equityHistory = Array.isArray(data.equityHistory) && data.equityHistory.length
               ? data.equityHistory
               : [INITIAL_BALANCE, balance];
@@ -401,7 +405,12 @@ const INITIAL_BALANCE = 10000;
               balance = Number(p.balance ?? INITIAL_BALANCE);
               peakEquity = Number(p.peakEquity ?? Math.max(INITIAL_BALANCE, balance));
               maxDrawdownPct = Number(p.maxDrawdownPct ?? 0);
-              equityHistory = Array.isArray(p.equityHistory) ? p.equityHistory : [INITIAL_BALANCE, balance];
+              equityHistory = __normalizeEqNumsSim(p.equityHistory, INITIAL_BALANCE, balance);
+              if (closedTrades.length === 0 && openPositions.length === 0) {
+                peakEquity = Math.max(INITIAL_BALANCE, balance);
+                maxDrawdownPct = 0;
+                equityHistory = [balance];
+              }
               const maxId = closedTrades.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
               nextOrderId = Math.max(Number(p.nextOrderId) || 1, maxId + 1);
               persistJournalNow(false);
@@ -467,14 +476,117 @@ const INITIAL_BALANCE = 10000;
       return 'MAKRO';
     }
 
+    function __normalizeEqNumsSim(arr, initBal, fallbackBal) {
+      if (!Array.isArray(arr) || !arr.length) return [fallbackBal ?? initBal];
+      const out = arr.map((v) => {
+        if (typeof v === 'number' && Number.isFinite(v)) return v;
+        if (v && typeof v === 'object') {
+          const n = Number(v.equity ?? v.balance ?? v.value);
+          return Number.isFinite(n) ? n : NaN;
+        }
+        const n = Number(v);
+        return Number.isFinite(n) ? n : NaN;
+      }).filter(Number.isFinite);
+      return out.length ? out : [fallbackBal ?? initBal];
+    }
+
+    function __wibDayKeySim(sec) {
+      return new Date((sec + 7 * 3600) * 1000).toISOString().slice(0, 10);
+    }
+
+    function __eventSubKeySim(cat, title) {
+      const t = String(title || '').toLowerCase();
+      if (cat === 'NFP') return /\badp\b/.test(t) ? 'adp' : 'main';
+      if (cat === 'CPI') {
+        const isCore = /\bcore\b/.test(t);
+        const isMm = /m\/m|\bmom\b/.test(t);
+        const isYy = /y\/y|\byoy\b/.test(t);
+        if (isCore && isMm) return 'core_mm';
+        if (isCore && isYy) return 'core_yy';
+        if (isCore) return 'core';
+        if (isMm) return 'mm';
+        if (isYy) return 'yy';
+        return 'generic';
+      }
+      if (cat === 'SUKU BUNGA') {
+        if (/statement/.test(t)) return 'statement';
+        if (/minutes/.test(t)) return 'minutes';
+        if (/press conference/.test(t)) return 'press';
+        return 'rate';
+      }
+      return t.replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    function __dedupMacroEventsSim(items) {
+      const out = [];
+      const score = (e, prio) => (prio * 10) + (e.actual !== '-' ? 4 : 0) + (e.forecast !== '-' ? 2 : 0) + (e.previous !== '-' ? 1 : 0);
+      for (const item of items) {
+        const norm = item.ev;
+        const prio = item.prio || 1;
+        const day = __wibDayKeySim(norm.time);
+        const sk = __eventSubKeySim(norm.category, norm.title);
+        const idx = out.findIndex((it) => {
+          if (it.ev.category !== norm.category || it.day !== day) return false;
+          if (it.sk === sk) {
+            return norm.category === 'MAKRO'
+              ? Math.abs(it.ev.time - norm.time) <= 3600
+              : Math.abs(it.ev.time - norm.time) <= 21600;
+          }
+          if (norm.category === 'CPI' && ((it.sk === 'generic' && sk === 'yy') || (it.sk === 'yy' && sk === 'generic'))) {
+            return Math.abs(it.ev.time - norm.time) <= 21600;
+          }
+          return false;
+        });
+        if (idx < 0) {
+          out.push({ ev: norm, prio, day, sk });
+          continue;
+        }
+        const prev = out[idx];
+        const nextScore = score(norm, prio);
+        const prevScore = score(prev.ev, prev.prio);
+        const win = nextScore > prevScore ? norm : prev.ev;
+        const lose = nextScore > prevScore ? prev.ev : norm;
+        const bestSk = (prev.sk !== 'generic' && sk === 'generic') ? prev.sk : (sk !== 'generic' ? sk : prev.sk);
+        const mergedTitle = (prev.sk === 'generic' && sk === 'yy') ? norm.title
+          : (sk === 'generic' && prev.sk === 'yy') ? prev.ev.title
+            : (String(win.title).length >= String(lose.title).length ? win.title : lose.title);
+        out[idx] = {
+          ev: {
+            ...win,
+            title: mergedTitle,
+            actual: win.actual !== '-' ? win.actual : lose.actual,
+            forecast: win.forecast !== '-' ? win.forecast : lose.forecast,
+            previous: win.previous !== '-' ? win.previous : lose.previous
+          },
+          prio: Math.max(prev.prio, prio),
+          day,
+          sk: bestSk
+        };
+      }
+      return out.map((x) => x.ev).sort((a, b) => a.time - b.time);
+    }
+
     function normalizeEventClient(ev) {
       if (!ev || typeof ev !== 'object') return null;
-      let t = toUnixSec(ev.time ?? ev.newsTime ?? ev.releaseTime ?? ev.eventTime ?? ev.timestamp ?? ev.datetime);
       const rawDate = ev.dateISO ?? ev.date;
+      const rawTimeWib = String(ev.timeWIB ?? ev.timeWib ?? '').trim();
+      const explicitTm = rawTimeWib.match(/(\d{1,2}):(\d{2})/);
+      let t = 0;
+      if (rawDate && explicitTm) {
+        const d = String(rawDate).slice(0, 10);
+        const hhmm = `${explicitTm[1].padStart(2, '0')}:${explicitTm[2]}`;
+        const p = Date.parse(`${d}T${hhmm}:00+07:00`);
+        if (Number.isFinite(p)) t = Math.floor(p / 1000);
+      }
+      if (!t) {
+        t = toUnixSec(ev.time ?? ev.releaseTime ?? ev.eventTime ?? ev.timestamp ?? ev.datetime ?? ev.newsTime);
+      }
       if (!t && rawDate) {
         const d = String(rawDate).slice(0, 10);
-        const tm = String(ev.timeWIB || ev.timeWib || ev.time || '20:30').match(/(\d{1,2}):(\d{2})/);
-        const hhmm = tm ? `${tm[1].padStart(2, '0')}:${tm[2]}` : '20:30';
+        const tm = String(ev.timeWIB || ev.timeWib || ev.time || '').match(/(\d{1,2}):(\d{2})/);
+        const catGuess = ev.category || classifyMacroClient(ev.title ?? ev.event ?? ev.indicator ?? '', ev.code);
+        const defHhmm = catGuess === 'SUKU BUNGA' ? '02:00' : '20:30';
+        const hhmm = tm ? `${tm[1].padStart(2, '0')}:${tm[2]}` : defHhmm;
         const p = Date.parse(`${d}T${hhmm}:00+07:00`);
         if (Number.isFinite(p)) t = Math.floor(p / 1000);
       }
@@ -516,8 +628,10 @@ const INITIAL_BALANCE = 10000;
             if (('open' in sample || 'o' in sample) && ('close' in sample || 'c' in sample)) {
               if (node.length > bestCandles.length) bestCandles = node;
             } else if (
-              'indicator' in sample || 'event' in sample || 'title' in sample ||
-              'newsName' in sample || 'actual' in sample || 'actualStr' in sample || 'newsTime' in sample
+              !('entryPrice' in sample) && !('outcome' in sample) && !('tradeStatus' in sample) && !('pipsResult' in sample) && (
+                'indicator' in sample || 'event' in sample || 'title' in sample ||
+                'newsName' in sample || 'actual' in sample || 'actualStr' in sample || 'newsTime' in sample
+              )
             ) {
               eventLists.push(node);
             }
@@ -625,6 +739,13 @@ const INITIAL_BALANCE = 10000;
       openPositions.forEach(clearPriceLines);
       openPositions = [];
       stateHistoryStack = [];
+      if (closedTrades.length === 0) {
+        peakEquity = Math.max(INITIAL_BALANCE, balance);
+        maxDrawdownPct = 0;
+        equityHistory = [balance];
+      } else if (typeof window.__SYNC_ISOLATED_ANALYTICS__ === 'function') {
+        window.__SYNC_ISOLATED_ANALYTICS__(INITIAL_BALANCE, closedTrades);
+      }
       if (allCandles.length) {
         currentIndex = rangeStartCursor;
       }
@@ -632,22 +753,82 @@ const INITIAL_BALANCE = 10000;
       showToast('Posisi aktif direset (Jurnal tertutup tetap aman).');
     }
 
+    let activeRangeKey = '';
+    let prevAppliedStartIso = '';
+    let prevAppliedEndIso = '';
+
     function applySelectedDateRange(jumpToStart = true) {
       stopPlayback();
       stopLiveMode();
 
       const startSec = Math.floor(Date.parse(`${appliedStartIso}T00:00:00+07:00`) / 1000);
       const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59+07:00`) / 1000);
+      const newRangeKey = `${appliedStartIso}|${appliedEndIso}`;
 
-      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
-      populateMacroEventsUI();
-
-      if (!rawArchiveCandles.length) return;
+      if (!rawArchiveCandles.length) {
+        allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
+        populateMacroEventsUI();
+        return;
+      }
 
       let firstIdxInArchive = rawArchiveCandles.findIndex((c) => c.time >= startSec && c.time <= endSec);
       if (firstIdxInArchive < 0) {
+        if (prevAppliedStartIso && prevAppliedEndIso) {
+          appliedStartIso = prevAppliedStartIso;
+          appliedEndIso = prevAppliedEndIso;
+        }
         showToast('Tidak ada data candle pada rentang tanggal tersebut (pasar libur/akhir pekan).', true);
         return;
+      }
+
+      const isRangeChange = Boolean(activeRangeKey && activeRangeKey !== newRangeKey);
+      let closedOnSwitchMsg = '';
+      if (isRangeChange && !window.__BYPASS_RANGE_CONFIRM__) {
+        if (openPositions.length > 0 || closedTrades.length > 0) {
+          const msgParts = [];
+          if (openPositions.length > 0) msgParts.push(`${openPositions.length} posisi aktif akan ditutup`);
+          if (closedTrades.length > 0) msgParts.push(`${closedTrades.length} transaksi jurnal akan direset ke saldo awal`);
+          const ok = window.confirm(
+            `Pindah rentang tanggal ke ${appliedStartIso} s/d ${appliedEndIso}?\n\n` +
+            `• ${msgParts.join('\n• ')}\n\n` +
+            `Supaya hasil periode lama & baru tidak bercampur. (Gunakan "+ Buat backtest" jika ingin menyimpan periode ini.)`
+          );
+          if (!ok) {
+            appliedStartIso = prevAppliedStartIso;
+            appliedEndIso = prevAppliedEndIso;
+            showToast('Pergantian rentang tanggal dibatalkan.');
+            return;
+          }
+          if (openPositions.length > 0) {
+            const closePx = Number(allCandles[currentIndex]?.close) || 0;
+            let switchPnl = 0;
+            const nPos = openPositions.length;
+            if (closePx > 0) {
+              for (const pos of openPositions) {
+                const diff = pos.side === 'BUY' ? (closePx - pos.entryPrice) : (pos.entryPrice - closePx);
+                const pips = Number((diff / PIP_SIZE).toFixed(1));
+                switchPnl += Number((pips * PIP_VALUE_PER_LOT * pos.lot).toFixed(2));
+                clearPriceLines(pos);
+              }
+            } else {
+              openPositions.forEach(clearPriceLines);
+            }
+            closedOnSwitchMsg = ` (${nPos} posisi ditutup: ${switchPnl >= 0 ? '+$' : '-$'}${Math.abs(switchPnl).toFixed(2)})`;
+          }
+          openPositions = [];
+          closedTrades = [];
+          balance = INITIAL_BALANCE;
+          peakEquity = INITIAL_BALANCE;
+          maxDrawdownPct = 0;
+          equityHistory = [INITIAL_BALANCE];
+          stateHistoryStack = [];
+          persistJournalNow(false);
+        } else {
+          peakEquity = Math.max(INITIAL_BALANCE, balance);
+          maxDrawdownPct = 0;
+          equityHistory = [balance];
+          stateHistoryStack = [];
+        }
       }
 
       // Lewati stub candle libur 0-range (open === high === low === close) jika candle berikutnya masih di rentang sama
@@ -670,15 +851,42 @@ const INITIAL_BALANCE = 10000;
         sliced.push(c);
       }
 
+      allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
+      populateMacroEventsUI();
+
       allCandles = sliced;
-      openPositions.forEach(clearPriceLines);
-      openPositions = [];
-      stateHistoryStack = [];
       rangeStartCursor = targetCursor;
-      if (jumpToStart) {
-        currentIndex = targetCursor;
+
+      // Jika rentang sama atau pemuatan awal sesi, pertahankan posisi aktif & sesuaikan entryIndex
+      if ((!isRangeChange || window.__BYPASS_RANGE_CONFIRM__) && openPositions.length > 0) {
+        for (const pos of openPositions) {
+          const reIdx = findCandleIndexForEvent(sliced, pos.entryTime);
+          if (reIdx >= 0) pos.entryIndex = reIdx;
+        }
+        currentIndex = jumpToStart
+          ? Math.max(targetCursor, Math.min(currentIndex, sliced.length - 1))
+          : Math.min(currentIndex, sliced.length - 1);
+      } else {
+        if (openPositions.length > 0) {
+          openPositions.forEach(clearPriceLines);
+          openPositions = [];
+        }
+        stateHistoryStack = [];
+        if (jumpToStart) {
+          currentIndex = targetCursor;
+        } else {
+          currentIndex = Math.min(Math.max(0, currentIndex), sliced.length - 1);
+        }
       }
+
+      activeRangeKey = newRangeKey;
+      prevAppliedStartIso = appliedStartIso;
+      prevAppliedEndIso = appliedEndIso;
+
       renderReplayState(true);
+      if (closedOnSwitchMsg) {
+        showToast(`Rentang baru aktif${closedOnSwitchMsg}. Jurnal direset bersih.`);
+      }
       setTimeout(() => {
         const visibleBars = Math.min(85, currentIndex + 1);
         chart.timeScale().setVisibleLogicalRange({
@@ -754,7 +962,7 @@ const INITIAL_BALANCE = 10000;
         const newsJson = newsRes.status === 'fulfilled' && newsRes.value.ok ? await newsRes.value.json() : {};
         const histJson = histRes.status === 'fulfilled' && histRes.value.ok ? await histRes.value.json() : {};
 
-        const { rawCandles, rawEvents: stratEvents } = collectArraysFromPayload(stratJson);
+        const { rawCandles } = collectArraysFromPayload(stratJson);
         const { rawEvents: histEvents } = collectArraysFromPayload(histJson);
 
         const cMap = new Map();
@@ -764,18 +972,17 @@ const INITIAL_BALANCE = 10000;
         }
         rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
 
-        const eMap = new Map();
-        const combinedEvents = [
-          ...(Array.isArray(newsJson.events) ? newsJson.events : []),
-          ...stratEvents,
-          ...histEvents,
-          ...(Array.isArray(histJson) ? histJson : [])
-        ];
-        for (const rawEv of combinedEvents) {
+        const taggedEvents = [];
+        for (const rawEv of [...histEvents, ...(Array.isArray(histJson) ? histJson : [])]) {
           const norm = normalizeEventClient(rawEv);
-          if (norm) eMap.set(`${norm.time}-${norm.category}`, norm);
+          if (norm) taggedEvents.push({ ev: norm, prio: 1 });
         }
-        rawArchiveEvents = Array.from(eMap.values()).sort((a, b) => a.time - b.time);
+        // Prioritas tertinggi: arsip terverifikasi dari /api/replay-news
+        for (const rawEv of (Array.isArray(newsJson.events) ? newsJson.events : [])) {
+          const norm = normalizeEventClient(rawEv);
+          if (norm) taggedEvents.push({ ev: norm, prio: 2 });
+        }
+        rawArchiveEvents = __dedupMacroEventsSim(taggedEvents);
 
         applySelectedDateRange(true);
 
@@ -793,8 +1000,23 @@ const INITIAL_BALANCE = 10000;
 
     function findCandleIndexForEvent(candles, evTime) {
       if (!candles || !candles.length) return -1;
-      const idx = candles.findIndex((c) => c.time >= evTime);
-      return idx >= 0 ? idx : candles.length - 1;
+      let lo = 0;
+      let hi = candles.length - 1;
+      let ans = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (candles[mid].time <= evTime) {
+          ans = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      if (ans < 0) return 0;
+      if (evTime - candles[ans].time >= 14400 && ans + 1 < candles.length) {
+        return ans + 1;
+      }
+      return ans;
     }
 
     function jumpToEventIndex(idx) {
@@ -807,19 +1029,40 @@ const INITIAL_BALANCE = 10000;
       stopLiveMode();
       let foundBar = findCandleIndexForEvent(allCandles, ev.time);
       if (foundBar < 0) foundBar = allCandles.length - 1;
-      currentIndex = Math.max(3, foundBar - 3);
+
+      if (openPositions.length > 0 && foundBar < currentIndex) {
+        showToast('Tutup posisi aktif dulu sebelum melompat mundur ke berita sebelumnya.', true);
+        return;
+      }
+      if (openPositions.length > 0 && foundBar > currentIndex) {
+        for (let k = currentIndex + 1; k <= foundBar; k++) {
+          currentIndex = k;
+          evaluateOpenPositionsOnCandle(allCandles[k]);
+        }
+      } else {
+        currentIndex = foundBar;
+      }
+
       stateHistoryStack = [];
       document.getElementById('eventJumpSelect').value = String(idx);
       renderReplayState(true);
-      chart.timeScale().scrollToRealTime();
-      showToast(`Pra-Rilis (-3 H4): [${ev.category}] ${ev.title} (${formatWib(ev.time)})`);
+      const visibleBars = Math.min(85, currentIndex + 1);
+      chart.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, currentIndex - visibleBars + 10),
+        to: currentIndex + 10
+      });
+      showToast(`Rilis H4: [${ev.category}] ${ev.title} (${formatWib(ev.time)})`);
     }
 
     function jumpToNextNewsEvent() {
       if (!allEvents.length || !allCandles.length) return;
       const curTime = allCandles[currentIndex]?.time || 0;
-      const nextIdx = allEvents.findIndex((e) => e.time > curTime + 14400);
-      jumpToEventIndex(nextIdx >= 0 ? nextIdx : 0);
+      const nextIdx = allEvents.findIndex((e) => e.time >= curTime + 14400);
+      if (nextIdx < 0) {
+        showToast('Sudah berada di berita terakhir pada rentang ini.', true);
+        return;
+      }
+      jumpToEventIndex(nextIdx);
     }
 
     async function runLiveCycle(mySeq) {
@@ -974,7 +1217,8 @@ const INITIAL_BALANCE = 10000;
         reason,
         pips,
         pnl,
-        barsHeld: Math.max(1, currentIndex - pos.entryIndex)
+        barsHeld: Math.max(1, currentIndex - pos.entryIndex),
+        rangeKey: activeRangeKey || `${appliedStartIso}|${appliedEndIso}`
       });
 
       if (removeFromArray) {
@@ -1043,6 +1287,13 @@ const INITIAL_BALANCE = 10000;
         restoreStateSnapshot(prev);
         renderReplayState(true);
         return;
+      }
+      if (openPositions.length > 0) {
+        const minEntryIdx = Math.min(...openPositions.map((p) => (Number.isFinite(p.entryIndex) ? p.entryIndex : 0)));
+        if (currentIndex <= minEntryIdx) {
+          showToast('Tidak bisa mundur melewati candle entry posisi aktif.', true);
+          return;
+        }
       }
       if (currentIndex <= 1) return;
       currentIndex--;
@@ -1177,18 +1428,34 @@ const INITIAL_BALANCE = 10000;
       }
 
       const candleEndLimit = currentCandle.time + 14400;
-      const revealedEvents = allEvents.filter((e) => e.time <= currentCandle.time);
-      const markers = revealedEvents.slice(-30).map((e) => {
+      const revealedEvents = allEvents.filter((e) => e.time < candleEndLimit);
+      const markerByTime = new Map();
+      for (const e of revealedEvents.slice(-40)) {
         const bIdx = findCandleIndexForEvent(visible, e.time);
         const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
-        return {
-          time: snapTime,
-          position: 'aboveBar',
-          color: '#f59e0b',
-          shape: 'arrowDown',
-          text: e.actual && e.actual !== '-' ? `${e.category} (${e.actual})` : e.category
-        };
-      });
+        const label = e.actual && e.actual !== '-' ? `${e.category} (${e.actual})` : e.category;
+        const cur = markerByTime.get(snapTime);
+        if (!cur) {
+          markerByTime.set(snapTime, {
+            time: snapTime,
+            position: 'aboveBar',
+            color: '#f59e0b',
+            shape: 'arrowDown',
+            labels: [label]
+          });
+        } else if (!cur.labels.includes(label)) {
+          cur.labels.push(label);
+        }
+      }
+      const markers = Array.from(markerByTime.values())
+        .sort((a, b) => a.time - b.time)
+        .map((m) => ({
+          time: m.time,
+          position: m.position,
+          color: m.color,
+          shape: m.shape,
+          text: m.labels.join(' | ')
+        }));
       candleSeries.setMarkers(markers);
 
       if (!isLiveMode) {
@@ -1269,9 +1536,25 @@ const INITIAL_BALANCE = 10000;
       }
 
       const equity = Number((balance + floatingUsd).toFixed(2));
-      if (equity > peakEquity) peakEquity = equity;
-      const ddPct = peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0;
-      if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
+      if (closedTrades.length === 0 && openPositions.length === 0) {
+        peakEquity = Math.max(INITIAL_BALANCE, balance);
+        maxDrawdownPct = 0;
+      } else {
+        if (equity > peakEquity) peakEquity = equity;
+        const ddPct = peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0;
+        if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
+      }
+      window.__SIM_LIVE_METRICS__ = {
+        initialBalance: INITIAL_BALANCE,
+        balance,
+        floatingUsd: Number(floatingUsd.toFixed(2)),
+        equity,
+        peakEquity,
+        maxDrawdownPct,
+        openCount: openPositions.length,
+        closedCount: closedTrades.length,
+        rangeKey: activeRangeKey
+      };
 
       document.getElementById('acctBalance').textContent = `$${balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
       document.getElementById('acctEquity').textContent = `$${equity.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
@@ -1299,7 +1582,12 @@ const INITIAL_BALANCE = 10000;
       pipsEl.textContent = `${netPips >= 0 ? '+' : ''}${netPips.toFixed(1)}`;
       pipsEl.style.color = netPips >= 0 ? 'var(--green)' : 'var(--red)';
       document.getElementById('statPF').textContent = pf.toFixed(2);
-      document.getElementById('statDD').textContent = `${maxDrawdownPct.toFixed(2)}%`;
+      const __shownDd = (closedTrades.length === 0 && openPositions.length === 0) ? 0 : maxDrawdownPct;
+      document.getElementById('statDD').textContent = `${__shownDd.toFixed(2)}%`;
+      if (typeof window.__REFRESH_MYFXBOOK_ANALYTICS__ === 'function' && !window.__IN_MFX__) {
+        window.__IN_MFX__ = true;
+        try { window.__REFRESH_MYFXBOOK_ANALYTICS__(INITIAL_BALANCE, closedTrades); } finally { window.__IN_MFX__ = false; }
+      }
       document.getElementById('statTrades').textContent = String(total);
       document.getElementById('statHold').textContent = `${avgHold.toFixed(1)} bar`;
 
@@ -1341,7 +1629,15 @@ const INITIAL_BALANCE = 10000;
       ctx.fillStyle = '#0b1120';
       ctx.fillRect(0, 0, cssW, cssH);
 
-      if (equityHistory.length < 2) {
+      if (window.__MYFXBOOK_OWNS_CANVAS__) {
+        ctx.restore();
+        return;
+      }
+      const eqNums = __normalizeEqNumsSim(equityHistory, INITIAL_BALANCE, balance);
+      if (openPositions.length > 0 && window.__SIM_LIVE_METRICS__ && Number.isFinite(window.__SIM_LIVE_METRICS__.equity)) {
+        eqNums.push(window.__SIM_LIVE_METRICS__.equity);
+      }
+      if (eqNums.length < 2) {
         ctx.fillStyle = '#64748b';
         ctx.font = '11px monospace';
         ctx.fillText('Kurva ekuitas tampil setelah transaksi ditutup', 14, cssH / 2);
@@ -1349,16 +1645,17 @@ const INITIAL_BALANCE = 10000;
         return;
       }
 
-      const minVal = Math.min(...equityHistory) * 0.998;
-      const maxVal = Math.max(...equityHistory) * 1.002;
+      const minVal = Math.min(...eqNums, INITIAL_BALANCE) * 0.998;
+      const maxVal = Math.max(...eqNums, INITIAL_BALANCE) * 1.002;
       const span = Math.max(1, maxVal - minVal);
-      const isUp = balance >= INITIAL_BALANCE;
+      const lastVal = eqNums[eqNums.length - 1];
+      const isUp = lastVal >= INITIAL_BALANCE;
 
       ctx.strokeStyle = isUp ? '#10b981' : '#ef4444';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      equityHistory.forEach((val, idx) => {
-        const x = 12 + (idx / (equityHistory.length - 1)) * (cssW - 24);
+      eqNums.forEach((val, idx) => {
+        const x = 12 + (idx / (eqNums.length - 1)) * (cssW - 24);
         const y = cssH - 14 - ((val - minVal) / span) * (cssH - 28);
         if (idx === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
@@ -1513,62 +1810,64 @@ window.__SYNC_ISOLATED_ANALYTICS__ = function (initBalOverride, tradesOverride) 
     : ((typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) ? closedTrades
       : ((typeof tradeHistory !== 'undefined' && Array.isArray(tradeHistory)) ? tradeHistory : []));
 
-  if (typeof peakBalance !== 'undefined') peakBalance = initBal;
-  if (typeof peakEquity !== 'undefined') peakEquity = initBal;
-  if (typeof maxBalance !== 'undefined') maxBalance = initBal;
-  if (typeof maxEquity !== 'undefined') maxEquity = initBal;
-  if (typeof maxDrawdown !== 'undefined') maxDrawdown = 0;
+  const ordered = trades.slice();
+  if (ordered.length > 1) {
+    const getTs = (t) => {
+      const raw = t?.exitTime ?? t?.closeTime ?? t?.entryTime ?? t?.openTime ?? 0;
+      if (typeof raw === 'number' && Number.isFinite(raw)) return raw > 1e11 ? raw / 1000 : raw;
+      if (typeof parseEpochSecSafe === 'function') return parseEpochSecSafe(raw) || 0;
+      return 0;
+    };
+    const t0 = getTs(ordered[0]);
+    const tLast = getTs(ordered[ordered.length - 1]);
+    if (t0 > 0 && tLast > 0 && t0 > tLast) ordered.reverse();
+  }
 
+  const rebuiltNums = [initBal];
   const rebuiltPoints = [{ equity: initBal, balance: initBal, tradeIndex: 0 }];
   let runBal = initBal;
   let peak = initBal;
   let maxDdPct = 0;
 
-  for (let i = 0; i < trades.length; i++) {
-    const pnl = Number(trades[i].pnl ?? trades[i].profit ?? 0) || 0;
-    runBal += pnl;
+  for (let i = 0; i < ordered.length; i++) {
+    const pnl = Number(ordered[i]?.pnl ?? ordered[i]?.profit ?? 0) || 0;
+    runBal = Number((runBal + pnl).toFixed(2));
     if (runBal > peak) peak = runBal;
     const dd = peak > 0 ? ((peak - runBal) / peak) * 100 : 0;
     if (dd > maxDdPct) maxDdPct = dd;
+    rebuiltNums.push(runBal);
     rebuiltPoints.push({ equity: runBal, balance: runBal, tradeIndex: i + 1 });
   }
 
+  const liveM = (typeof window !== 'undefined' && window.__SIM_LIVE_METRICS__) ? window.__SIM_LIVE_METRICS__ : null;
+  const openCount = liveM ? Number(liveM.openCount || 0) : 0;
+  if (openCount > 0 && Number.isFinite(liveM.equity)) {
+    if (liveM.equity > peak) peak = liveM.equity;
+    const liveDd = peak > 0 ? ((peak - liveM.equity) / peak) * 100 : 0;
+    if (liveDd > maxDdPct) maxDdPct = liveDd;
+  }
+  if (ordered.length === 0 && openCount === 0) {
+    peak = initBal;
+    maxDdPct = 0;
+  } else if (tradesOverride === undefined && liveM && Number.isFinite(liveM.maxDrawdownPct) && liveM.maxDrawdownPct > maxDdPct) {
+    maxDdPct = liveM.maxDrawdownPct;
+  }
+
+  if (typeof peakBalance !== 'undefined') peakBalance = peak;
+  if (typeof peakEquity !== 'undefined') peakEquity = peak;
+  if (typeof maxBalance !== 'undefined') maxBalance = peak;
+  if (typeof maxEquity !== 'undefined') maxEquity = peak;
+  if (typeof maxDrawdown !== 'undefined') maxDrawdown = maxDdPct;
+  if (typeof maxDrawdownPct !== 'undefined') maxDrawdownPct = maxDdPct;
+
   if (typeof equityHistory !== 'undefined' && Array.isArray(equityHistory)) {
     equityHistory.length = 0;
-    rebuiltPoints.forEach((pt) => equityHistory.push(pt));
+    rebuiltNums.forEach((n) => equityHistory.push(n));
   }
   if (typeof equityCurve !== 'undefined' && Array.isArray(equityCurve)) {
     equityCurve.length = 0;
     rebuiltPoints.forEach((pt) => equityCurve.push(pt));
   }
-
-  // Bersihkan seluruh key localStorage non-sesi yang menyimpan sisa kurva/drawdown lama
-  try {
-    const keys = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && !k.startsWith('auto_bt_xau_replay_isolated_') && !k.startsWith('auto_bt_xau_replay_active_') && !k.startsWith('xau_replay_isolated_') && !k.startsWith('xau_replay_active_') && !k.startsWith('xau_replay_device_')) {
-        keys.push(k);
-      }
-    }
-    keys.forEach((k) => {
-      const raw = localStorage.getItem(k);
-      if (!raw) return;
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          let dirty = false;
-          if ('equityHistory' in parsed) { parsed.equityHistory = rebuiltPoints; dirty = true; }
-          if ('equityCurve' in parsed) { parsed.equityCurve = rebuiltPoints; dirty = true; }
-          if ('balanceHistory' in parsed) { parsed.balanceHistory = rebuiltPoints; dirty = true; }
-          if ('peakBalance' in parsed) { parsed.peakBalance = peak; dirty = true; }
-          if ('peakEquity' in parsed) { parsed.peakEquity = peak; dirty = true; }
-          if ('maxDrawdown' in parsed) { parsed.maxDrawdown = maxDdPct; dirty = true; }
-          if (dirty) localStorage.setItem(k, JSON.stringify(parsed));
-        }
-      } catch (_) {}
-    });
-  } catch (_) {}
 
   // Perbarui langsung #statDD (MAX DRAWDOWN)
   const ddEl = document.getElementById('statDD');

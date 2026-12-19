@@ -84,9 +84,11 @@ function normalizeVerifiedRow(ev) {
   if (!category || !title) return null;
 
   const rawDateIso = String(ev.dateISO ?? ev.date ?? '').trim().slice(0, 10);
-  const timeWib = String(ev.timeWIB ?? ev.timeWib ?? '20:30').trim();
-  const hhmmMatch = timeWib.match(/(\d{1,2}):(\d{2})/);
-  const hhmm = hhmmMatch ? `${hhmmMatch[1].padStart(2, '0')}:${hhmmMatch[2]}` : '20:30';
+  const rawTimeWib = String(ev.timeWIB ?? ev.timeWib ?? '').trim();
+  const hhmmMatch = rawTimeWib.match(/(\d{1,2}):(\d{2})/);
+  const hasExplicitTime = Boolean(hhmmMatch);
+  const fallbackHhmm = category === 'SUKU BUNGA' ? '02:00' : '20:30';
+  const hhmm = hhmmMatch ? `${hhmmMatch[1].padStart(2, '0')}:${hhmmMatch[2]}` : fallbackHhmm;
 
   const { fixedDate, act, fc, prev } = applyVerifiedRatePatch(
     rawDateIso,
@@ -101,11 +103,14 @@ function normalizeVerifiedRow(ev) {
   if (act === '-' && fc === '-' && prev === '-') return null;
 
   let time = 0;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(fixedDate)) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fixedDate) && hasExplicitTime) {
     const parsed = Date.parse(`${fixedDate}T${hhmm}:00+07:00`);
     if (Number.isFinite(parsed)) time = Math.floor(parsed / 1000);
   } else if (typeof ev.timestamp === 'number' && ev.timestamp > 1e8) {
     time = ev.timestamp > 1e11 ? Math.floor(ev.timestamp / 1000) : Math.floor(ev.timestamp);
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(fixedDate)) {
+    const parsed = Date.parse(`${fixedDate}T${hhmm}:00+07:00`);
+    if (Number.isFinite(parsed)) time = Math.floor(parsed / 1000);
   }
 
   if (!time) return null;
@@ -127,15 +132,76 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
 
   try {
-    const dedup = new Map();
-    const baseRows = getVerifiedArchiveRows();
+    const wibDayKey = (sec) => new Date((sec + 7 * 3600) * 1000).toISOString().slice(0, 10);
+    const subKey = (cat, title) => {
+      const t = String(title || '').toLowerCase();
+      if (cat === 'NFP') return /\badp\b/.test(t) ? 'adp' : 'main';
+      if (cat === 'CPI') {
+        const isCore = /\bcore\b/.test(t);
+        const isMm = /m\/m|\bmom\b/.test(t);
+        const isYy = /y\/y|\byoy\b/.test(t);
+        if (isCore && isMm) return 'core_mm';
+        if (isCore && isYy) return 'core_yy';
+        if (isCore) return 'core';
+        if (isMm) return 'mm';
+        if (isYy) return 'yy';
+        return 'generic';
+      }
+      if (cat === 'SUKU BUNGA') {
+        if (/statement/.test(t)) return 'statement';
+        if (/minutes/.test(t)) return 'minutes';
+        if (/press conference/.test(t)) return 'press';
+        return 'rate';
+      }
+      return t.replace(/[^a-z0-9]+/g, ' ').trim();
+    };
+    const isRichTitle = (t) => String(t || '').trim().length;
+    const scoreEv = (ev, prio) => (prio * 10) + (ev.actual !== '-' ? 4 : 0) + (ev.forecast !== '-' ? 2 : 0) + (ev.previous !== '-' ? 1 : 0);
 
+    const dedupList = [];
+    const upsertEvent = (norm, prio) => {
+      const day = wibDayKey(norm.time);
+      const sk = subKey(norm.category, norm.title);
+      const matchIdx = dedupList.findIndex((it) => {
+        if (it.ev.category !== norm.category || it.day !== day) return false;
+        if (it.sk === sk) return Math.abs(it.ev.time - norm.time) <= 21600;
+        // Gabungkan label generik "CPI" dengan "CPI y/y" pada hari & jendela <= 6 jam
+        if (norm.category === 'CPI' && ((it.sk === 'generic' && sk === 'yy') || (it.sk === 'yy' && sk === 'generic'))) {
+          return Math.abs(it.ev.time - norm.time) <= 21600;
+        }
+        return false;
+      });
+      if (matchIdx < 0) {
+        dedupList.push({ ev: norm, prio, day, sk });
+        return;
+      }
+      const prev = dedupList[matchIdx];
+      const nextScore = scoreEv(norm, prio);
+      const prevScore = scoreEv(prev.ev, prev.prio);
+      const win = nextScore > prevScore ? norm : prev.ev;
+      const lose = nextScore > prevScore ? prev.ev : norm;
+      const bestSk = (prev.sk !== 'generic' && sk === 'generic') ? prev.sk : (sk !== 'generic' ? sk : prev.sk);
+      const mergedTitle = (prev.sk === 'generic' && sk === 'yy') ? norm.title
+        : (sk === 'generic' && prev.sk === 'yy') ? prev.ev.title
+          : (isRichTitle(win.title) >= isRichTitle(lose.title) ? win.title : lose.title);
+      dedupList[matchIdx] = {
+        ev: {
+          ...win,
+          title: mergedTitle,
+          actual: win.actual !== '-' ? win.actual : lose.actual,
+          forecast: win.forecast !== '-' ? win.forecast : lose.forecast,
+          previous: win.previous !== '-' ? win.previous : lose.previous
+        },
+        prio: Math.max(prev.prio, prio),
+        day,
+        sk: bestSk
+      };
+    };
+
+    const baseRows = getVerifiedArchiveRows();
     for (const row of baseRows) {
       const norm = normalizeVerifiedRow(row);
-      if (norm) {
-        // Deduplikasi per waktu rilis & kategori agar tidak pernah ganda
-        dedup.set(`${norm.time}-${norm.category}`, norm);
-      }
+      if (norm) upsertEvent(norm, 2);
     }
 
     try {
@@ -143,14 +209,12 @@ export default async function handler(req, res) {
       if (Array.isArray(extra2026)) {
         for (const row of extra2026) {
           const norm = normalizeVerifiedRow(row);
-          if (norm) {
-            dedup.set(`${norm.time}-${norm.category}`, norm);
-          }
+          if (norm) upsertEvent(norm, 1);
         }
       }
     } catch (_) {}
 
-    let events = Array.from(dedup.values()).sort((a, b) => a.time - b.time);
+    let events = dedupList.map((x) => x.ev).sort((a, b) => a.time - b.time);
 
     const fromQ = req.query?.from ? Date.parse(`${req.query.from}T00:00:00+07:00`) / 1000 : null;
     const toQ = req.query?.to ? Date.parse(`${req.query.to}T23:59:59+07:00`) / 1000 : null;
