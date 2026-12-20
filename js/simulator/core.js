@@ -692,9 +692,10 @@ const INITIAL_BALANCE = 10000;
         price: pos.tpPrice, color: '#10b981', lineWidth: 1,
         lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'TP'
       });
+      const isBeLine = Boolean(pos.beTriggered);
       pos.slLine = candleSeries.createPriceLine({
-        price: pos.slPrice, color: '#ef4444', lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'SL'
+        price: pos.slPrice, color: isBeLine ? '#f59e0b' : '#ef4444', lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: isBeLine ? 'BE' : 'SL'
       });
     }
 
@@ -706,11 +707,10 @@ const INITIAL_BALANCE = 10000;
         maxDrawdownPct,
         equityHistory: [...equityHistory],
         nextOrderId,
-        openPositions: openPositions.map((p) => ({
-          id: p.id, side: p.side, lot: p.lot,
-          entryPrice: p.entryPrice, slPrice: p.slPrice, tpPrice: p.tpPrice,
-          entryTime: p.entryTime, entryIndex: p.entryIndex
-        })),
+        openPositions: openPositions.map((p) => {
+          const { entryLine, tpLine, slLine, ...rest } = p;
+          return { ...rest };
+        }),
         closedTrades: closedTrades.map((t) => ({ ...t }))
       });
       if (stateHistoryStack.length > 400) stateHistoryStack.shift();
@@ -1160,31 +1160,169 @@ const INITIAL_BALANCE = 10000;
     function evaluateOpenPositionsOnCandle(candle) {
       const stillOpen = [];
       let anyClosed = false;
+      let beMovedCount = 0;
+      const autoBeOn = Boolean(document.getElementById('simAutoBeToggle')?.checked);
 
       for (const pos of openPositions) {
+        const isBuy = pos.side === 'BUY';
+        const origSl = Number.isFinite(pos.origSlPrice) ? pos.origSlPrice : pos.slPrice;
+        const rDist = (Number.isFinite(pos.rDist) && pos.rDist > 0)
+          ? pos.rDist
+          : Math.abs(pos.entryPrice - origSl);
+        const hasValidR = rDist > PIP_SIZE;
+        const oneRPrice = Number.isFinite(pos.beTriggerPrice)
+          ? pos.beTriggerPrice
+          : Number((isBuy ? pos.entryPrice + rDist : pos.entryPrice - rDist).toFixed(2));
+        const twoRPrice = Number.isFinite(pos.twoRPrice)
+          ? pos.twoRPrice
+          : Number((isBuy ? pos.entryPrice + rDist * 2 : pos.entryPrice - rDist * 2).toFixed(2));
+        const moveThr = hasValidR ? Math.max(PIP_SIZE * 10, rDist * 0.15) : PIP_SIZE * 10;
+
+        if (typeof pos.barsSeen !== 'number') pos.barsSeen = 0;
+        pos.barsSeen += 1;
+
+        const wasBe = Boolean(pos.beTriggered);
+        const prevHit1R = Boolean(pos.hit1R);
+        const prevMovedFav = Boolean(pos.movedFav);
+        const prevMovedAdv = Boolean(pos.movedAdv);
+        const isTracked = pos.pathTracked === true && hasValidR;
+
+        const favPrice = isBuy ? candle.high : candle.low;
+        const advPrice = isBuy ? candle.low : candle.high;
+        const favDist = isBuy ? (favPrice - pos.entryPrice) : (pos.entryPrice - favPrice);
+        const advDist = isBuy ? (pos.entryPrice - advPrice) : (advPrice - pos.entryPrice);
+        const touchEntryFromFav = isBuy ? (candle.low <= pos.entryPrice) : (candle.high >= pos.entryPrice);
+        const touchEntryFromAdv = isBuy ? (candle.high >= pos.entryPrice) : (candle.low <= pos.entryPrice);
+        const closeAtOrPastEntryAdv = isBuy ? (candle.close <= pos.entryPrice) : (candle.close >= pos.entryPrice);
+        const closeAtOrPastEntryFav = isBuy ? (candle.close >= pos.entryPrice) : (candle.close <= pos.entryPrice);
+
+        const hitSl = isBuy ? candle.low <= pos.slPrice : candle.high >= pos.slPrice;
+        const hitTp = isBuy ? candle.high >= pos.tpPrice : candle.low <= pos.tpPrice;
+        const barHit1R = hasValidR && (isBuy ? candle.high >= oneRPrice : candle.low <= oneRPrice);
+        const barHit2R = hasValidR && (isBuy ? candle.high >= twoRPrice : candle.low <= twoRPrice);
+
+        if (isTracked) {
+          if (prevMovedFav && touchEntryFromFav) pos.returnedToEntryAfterFav = true;
+          if (prevMovedAdv && touchEntryFromAdv) pos.returnedToEntryAfterAdv = true;
+          if (prevHit1R && touchEntryFromFav) pos.retestEntryAfter1R = true;
+          if (pos.barsSeen > 1 && favDist >= moveThr && touchEntryFromFav && closeAtOrPastEntryAdv) {
+            pos.returnedToEntryAfterFav = true;
+          }
+          if (pos.barsSeen > 1 && advDist >= moveThr && touchEntryFromAdv && closeAtOrPastEntryFav) {
+            pos.returnedToEntryAfterAdv = true;
+          }
+          if (favDist >= moveThr) pos.movedFav = true;
+          if (advDist >= moveThr) pos.movedAdv = true;
+        }
+
         let hitPrice = null;
         let reason = '';
 
-        if (pos.side === 'BUY') {
-          const hitSl = candle.low <= pos.slPrice;
-          const hitTp = candle.high >= pos.tpPrice;
+        if (wasBe) {
           if (hitSl && hitTp) {
             const distSl = Math.abs(candle.open - pos.slPrice);
             const distTp = Math.abs(candle.open - pos.tpPrice);
-            if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+            if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'BE HIT'; }
             else { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
-          } else if (hitSl) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
+          } else if (hitSl) { hitPrice = pos.slPrice; reason = 'BE HIT'; }
           else if (hitTp) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
-        } else {
-          const hitSl = candle.high >= pos.slPrice;
-          const hitTp = candle.low <= pos.tpPrice;
-          if (hitSl && hitTp) {
+
+          if (reason === 'BE HIT' && isTracked && prevHit1R) {
+            pos.retestEntryAfter1R = true;
+          }
+          if (reason === 'TP HIT' && isTracked && barHit2R && !pos.hit2RLocked) {
+            pos.hit2R = true;
+            pos.hit2RLocked = true;
+            pos.hit2RNoRetest = !pos.returnedToEntryAfterFav;
+          }
+        } else if (hitSl && hitTp) {
+          const distSl = Math.abs(candle.open - pos.slPrice);
+          const distTp = Math.abs(candle.open - pos.tpPrice);
+          if (distSl <= distTp) {
+            hitPrice = pos.slPrice;
+            reason = 'SL HIT';
+          } else {
+            hitPrice = pos.tpPrice;
+            reason = 'TP HIT';
+            if (isTracked) {
+              if (barHit1R) pos.hit1R = true;
+              if (barHit2R && !pos.hit2RLocked) {
+                pos.hit2R = true;
+                pos.hit2RLocked = true;
+                pos.hit2RNoRetest = !pos.returnedToEntryAfterFav;
+              }
+            }
+          }
+        } else if (hitSl) {
+          if (barHit1R) {
             const distSl = Math.abs(candle.open - pos.slPrice);
-            const distTp = Math.abs(candle.open - pos.tpPrice);
-            if (distSl <= distTp) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
-            else { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
-          } else if (hitSl) { hitPrice = pos.slPrice; reason = 'SL HIT'; }
-          else if (hitTp) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
+            const distBe = Math.abs(candle.open - oneRPrice);
+            if (distBe < distSl) {
+              if (isTracked) {
+                pos.hit1R = true;
+                pos.retestEntryAfter1R = true;
+                pos.returnedToEntryAfterFav = true;
+              }
+              if (autoBeOn) {
+                pos.beTriggered = true;
+                pos.slPrice = pos.entryPrice;
+                pos.beTime = candle.time;
+                hitPrice = pos.entryPrice;
+                reason = 'BE HIT';
+              } else {
+                hitPrice = pos.slPrice;
+                reason = 'SL HIT';
+              }
+            } else {
+              hitPrice = pos.slPrice;
+              reason = 'SL HIT';
+            }
+          } else {
+            hitPrice = pos.slPrice;
+            reason = 'SL HIT';
+          }
+        } else if (hitTp) {
+          if (isTracked) {
+            if (barHit1R) pos.hit1R = true;
+            if (barHit2R && !pos.hit2RLocked) {
+              pos.hit2R = true;
+              pos.hit2RLocked = true;
+              pos.hit2RNoRetest = !pos.returnedToEntryAfterFav;
+            }
+          }
+          hitPrice = pos.tpPrice;
+          reason = 'TP HIT';
+        } else if (barHit1R) {
+          if (isTracked) pos.hit1R = true;
+          if (isTracked && barHit2R && !pos.hit2RLocked) {
+            pos.hit2R = true;
+            pos.hit2RLocked = true;
+            pos.hit2RNoRetest = !pos.returnedToEntryAfterFav;
+          }
+          if (touchEntryFromFav && closeAtOrPastEntryAdv) {
+            if (isTracked) {
+              pos.retestEntryAfter1R = true;
+              pos.returnedToEntryAfterFav = true;
+            }
+            if (autoBeOn) {
+              pos.beTriggered = true;
+              pos.slPrice = pos.entryPrice;
+              pos.beTime = candle.time;
+              hitPrice = pos.entryPrice;
+              reason = 'BE HIT';
+            }
+          } else if (autoBeOn) {
+            pos.beTriggered = true;
+            pos.slPrice = pos.entryPrice;
+            pos.beTime = candle.time;
+            clearPriceLines(pos);
+            attachPriceLines(pos);
+            beMovedCount++;
+          }
+        } else if (isTracked && barHit2R && !pos.hit2RLocked) {
+          pos.hit2R = true;
+          pos.hit2RLocked = true;
+          pos.hit2RNoRetest = !pos.returnedToEntryAfterFav;
         }
 
         if (hitPrice !== null) {
@@ -1195,6 +1333,9 @@ const INITIAL_BALANCE = 10000;
         }
       }
       openPositions = stillOpen;
+      if (beMovedCount > 0) {
+        showToast(`🛡️ Auto-BE aktif: ${beMovedCount} posisi SL dipindah ke titik entry.`);
+      }
       if (anyClosed) persistJournalNow(true);
     }
 
@@ -1206,6 +1347,18 @@ const INITIAL_BALANCE = 10000;
       balance = Number((balance + pnl).toFixed(2));
       equityHistory.push(balance);
 
+      const __origSl = Number.isFinite(pos.origSlPrice) ? pos.origSlPrice : pos.slPrice;
+      const __rDist = (Number.isFinite(pos.rDist) && pos.rDist > 0)
+        ? pos.rDist
+        : Math.abs(pos.entryPrice - __origSl);
+      const __pathTracked = pos.pathTracked === true && __rDist > PIP_SIZE;
+      const __hit2RNoRetest = __pathTracked && Boolean(pos.hit2R) && (
+        pos.hit2RLocked ? Boolean(pos.hit2RNoRetest) : !pos.returnedToEntryAfterFav
+      );
+      const __retestEntryAfter1R = __pathTracked && Boolean(pos.retestEntryAfter1R);
+      const __pureDirectLoss = __pathTracked && pnl < 0 && reason === 'SL HIT' &&
+        !pos.hit1R && !pos.returnedToEntryAfterFav && !pos.returnedToEntryAfterAdv;
+
       closedTrades.unshift({
         id: pos.id,
         side: pos.side,
@@ -1214,11 +1367,20 @@ const INITIAL_BALANCE = 10000;
         exitTime,
         entryPrice: pos.entryPrice,
         exitPrice,
+        origSlPrice: __origSl,
+        beTriggered: Boolean(pos.beTriggered),
+        beTime: pos.beTime || null,
         reason,
         pips,
         pnl,
         barsHeld: Math.max(1, currentIndex - pos.entryIndex),
-        rangeKey: activeRangeKey || `${appliedStartIso}|${appliedEndIso}`
+        rangeKey: activeRangeKey || `${appliedStartIso}|${appliedEndIso}`,
+        pathTracked: __pathTracked,
+        hit1R: Boolean(pos.hit1R),
+        hit2R: Boolean(pos.hit2R),
+        hit2RNoRetest: __hit2RNoRetest,
+        retestEntryAfter1R: __retestEntryAfter1R,
+        pureDirectLoss: __pureDirectLoss
       });
 
       if (removeFromArray) {
@@ -1249,20 +1411,55 @@ const INITIAL_BALANCE = 10000;
         ? Number((entryPrice + tpPips * PIP_SIZE).toFixed(2))
         : Number((entryPrice - tpPips * PIP_SIZE).toFixed(2));
 
+      const flipOn = Boolean(document.getElementById('simFlipCloseToggle')?.checked);
+      const oppPositions = flipOn ? openPositions.filter((p) => p.side !== side) : [];
+      const orderTime = isLiveMode ? Math.floor(Date.now() / 1000) : candle.time;
+      if (oppPositions.length > 0) {
+        for (const opp of oppPositions) {
+          closePosition(opp, entryPrice, orderTime, 'OPPOSITE_CLOSE', true, false);
+        }
+      }
+
+      const rDist = Math.abs(entryPrice - slPrice);
+      const beTriggerPrice = Number((side === 'BUY' ? entryPrice + rDist : entryPrice - rDist).toFixed(2));
+      const twoRPrice = Number((side === 'BUY' ? entryPrice + rDist * 2 : entryPrice - rDist * 2).toFixed(2));
+
       const pos = {
         id: nextOrderId++,
         side,
         lot,
         entryPrice,
         slPrice,
+        origSlPrice: slPrice,
+        beTriggerPrice,
+        twoRPrice,
+        rDist,
+        beTriggered: false,
+        beTime: null,
         tpPrice,
-        entryTime: isLiveMode ? Math.floor(Date.now() / 1000) : candle.time,
-        entryIndex: currentIndex
+        entryTime: orderTime,
+        entryIndex: currentIndex,
+        pathTracked: rDist > PIP_SIZE,
+        barsSeen: 0,
+        movedFav: false,
+        movedAdv: false,
+        hit1R: false,
+        hit2R: false,
+        hit2RLocked: false,
+        hit2RNoRetest: false,
+        returnedToEntryAfterFav: false,
+        returnedToEntryAfterAdv: false,
+        retestEntryAfter1R: false
       };
       attachPriceLines(pos);
       openPositions.push(pos);
       updateHudAndPositions(candle);
-      showToast(`${side} ${lot} lot @ ${entryPrice.toFixed(2)}`);
+      if (oppPositions.length > 0) {
+        persistJournalNow(true);
+        showToast(`${side} ${lot} lot @ ${entryPrice.toFixed(2)} (tutup ${oppPositions.length} posisi lawan)`);
+      } else {
+        showToast(`${side} ${lot} lot @ ${entryPrice.toFixed(2)}`);
+      }
     }
 
     function stepForward() {
@@ -1511,7 +1708,7 @@ const INITIAL_BALANCE = 10000;
               <div>
                 <strong class="${pos.side === 'BUY' ? 'badge-buy' : 'badge-sell'}">${pos.side} ${pos.lot}</strong>
                 <span>@ ${pos.entryPrice.toFixed(2)}</span>
-                <div style="font-size:10px;color:var(--muted);">SL: ${pos.slPrice.toFixed(2)} | TP: ${pos.tpPrice.toFixed(2)}</div>
+                <div style="font-size:10px;color:var(--muted);">${pos.beTriggered ? '<span style="color:#f59e0b;font-weight:700;">🛡️ BE</span>' : 'SL'}: ${pos.slPrice.toFixed(2)} | TP: ${pos.tpPrice.toFixed(2)}</div>
               </div>
               <div style="display:flex;align-items:center;gap:6px;">
                 <strong style="color:${color};">${pips >= 0 ? '+' : ''}${pips}p (${usd >= 0 ? '+$' : '-$'}${Math.abs(usd).toFixed(2)})</strong>
@@ -1797,6 +1994,23 @@ const INITIAL_BALANCE = 10000;
     document.getElementById('sellMarketBtn').onclick = () => openMarketOrder('SELL');
     document.getElementById('saveNeonBtn').onclick = saveReplayToNeon;
     document.getElementById('snapReplayBtn').onclick = takeReplaySnapshot;
+
+    const __autoBeEl = document.getElementById('simAutoBeToggle');
+    if (__autoBeEl) {
+      try { __autoBeEl.checked = localStorage.getItem('xau_sim_auto_be_v1') === '1'; } catch (_) {}
+      __autoBeEl.onchange = () => {
+        try { localStorage.setItem('xau_sim_auto_be_v1', __autoBeEl.checked ? '1' : '0'); } catch (_) {}
+        showToast(__autoBeEl.checked ? '🛡️ Auto-BE aktif: SL otomatis ke entry saat hit 1:1.' : 'Auto-BE dimatikan.');
+      };
+    }
+    const __flipEl = document.getElementById('simFlipCloseToggle');
+    if (__flipEl) {
+      try { __flipEl.checked = localStorage.getItem('xau_sim_flip_close_v1') === '1'; } catch (_) {}
+      __flipEl.onchange = () => {
+        try { localStorage.setItem('xau_sim_flip_close_v1', __flipEl.checked ? '1' : '0'); } catch (_) {}
+        showToast(__flipEl.checked ? '🔄 Tutup Lawan aktif: posisi berlawanan ditutup saat buka arah baru.' : 'Tutup Lawan dimatikan.');
+      };
+    }
 
     initCalendarSelects();
     loadMarketData();

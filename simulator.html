@@ -281,6 +281,16 @@
           <button class="btn btn-buy" id="buyMarketBtn">🟢 BUY <span id="buyPriceTag" class="mono" style="font-size:11px;opacity:0.9;"></span></button>
           <button class="btn btn-sell" id="sellMarketBtn">🔴 SELL <span id="sellPriceTag" class="mono" style="font-size:11px;opacity:0.9;"></span></button>
         </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+        <label style="flex:1;min-width:140px;display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid rgba(148,163,184,0.22);border-radius:8px;background:rgba(15,23,42,0.55);font-size:11px;font-weight:600;color:#e2e8f0;cursor:pointer;">
+          <input type="checkbox" id="simAutoBeToggle" style="accent-color:#f59e0b;width:15px;height:15px;margin:0;cursor:pointer;">
+          <span>🛡️ Auto-BE <span style="color:#94a3b8;font-weight:500;">(1:1 → Entry)</span></span>
+        </label>
+        <label style="flex:1;min-width:140px;display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid rgba(148,163,184,0.22);border-radius:8px;background:rgba(15,23,42,0.55);font-size:11px;font-weight:600;color:#e2e8f0;cursor:pointer;">
+          <input type="checkbox" id="simFlipCloseToggle" style="accent-color:#38bdf8;width:15px;height:15px;margin:0;cursor:pointer;">
+          <span>🔄 Tutup Lawan <span style="color:#94a3b8;font-weight:500;">(balik arah)</span></span>
+        </label>
+      </div>
       </div>
     </div>
 
@@ -409,10 +419,10 @@
     </div>
   </div>
 
-  <script src="js/simulator/core.js?v=20261219_5"></script>
+  <script src="js/simulator/core.js?v=20261220_1"></script>
 <script src="js/simulator/device-adapter.js?v=20261217_b4"></script>
-<script src="js/simulator/analytics-myfxbook.js?v=20261219_5"></script>
-<script src="js/simulator/session-cloud.js?v=20261219_5"></script>
+<script src="js/simulator/analytics-myfxbook.js?v=20261220_1"></script>
+<script src="js/simulator/session-cloud.js?v=20261220_1"></script>
 <script src="js/simulator/journal-vault.js?v=20261217_b4"></script>
 <script src="js/simulator/three-news-analyzer.js?v=20261217_b4"></script>
 </body>

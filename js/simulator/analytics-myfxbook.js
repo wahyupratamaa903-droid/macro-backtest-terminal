@@ -209,6 +209,10 @@
       let maxLossStreak = 0, curLossStreak = 0;
       let longTotal = 0, longWon = 0;
       let shortTotal = 0, shortWon = 0;
+      let trackedCount = 0;
+      let hit2RNoRetestCount = 0;
+      let retestAfter1RCount = 0;
+      let pureDirectLossCount = 0;
       let bestDollarTr = null, worstDollarTr = null;
       let bestPipTr = null, worstPipTr = null;
       let totalHoldSec = 0;
@@ -254,6 +258,13 @@
         } else {
           longTotal++;
           if (pnl > 0) longWon++;
+        }
+
+        if (tr.pathTracked === true) {
+          trackedCount++;
+          if (tr.hit2RNoRetest === true) hit2RNoRetestCount++;
+          if (tr.retestEntryAfter1R === true) retestAfter1RCount++;
+          if (tr.pureDirectLoss === true) pureDirectLossCount++;
         }
 
         if (!bestDollarTr || pnl > (Number(bestDollarTr.pnl ?? bestDollarTr.profit ?? 0) || 0)) bestDollarTr = tr;
@@ -390,6 +401,25 @@
           <div class="mfb-growth-card">
             <small>KENAIKAN TAHUNAN</small>
             <strong style="color:${pctColor(yearlyPct)};">${fmtPct(yearlyPct)}</strong>
+          </div>
+        </div>
+
+        <div class="mfb-ext-title" style="margin-top:10px;">
+          <span>🧭 PERILAKU JALUR HARGA (1R / 2R / SL)</span>
+          <span style="color:#94a3b8;font-size:10px;font-family:'JetBrains Mono',monospace;">${trackedCount}/${totalCount} terlacak</span>
+        </div>
+        <div class="mfb-growth-grid">
+          <div class="mfb-growth-card">
+            <small>1:2 TANPA BALIK</small>
+            <strong style="color:#34d399;">${hit2RNoRetestCount} <span style="font-size:10px;opacity:0.85;">(${trackedCount > 0 ? ((hit2RNoRetestCount / trackedCount) * 100).toFixed(1) : '0.0'}%)</span></strong>
+          </div>
+          <div class="mfb-growth-card">
+            <small>BALIK PASCA 1:1</small>
+            <strong style="color:#fbbf24;">${retestAfter1RCount} <span style="font-size:10px;opacity:0.85;">(${trackedCount > 0 ? ((retestAfter1RCount / trackedCount) * 100).toFixed(1) : '0.0'}%)</span></strong>
+          </div>
+          <div class="mfb-growth-card">
+            <small>LOSS MURNI (SL)</small>
+            <strong style="color:#f87171;">${pureDirectLossCount} <span style="font-size:10px;opacity:0.85;">(${trackedCount > 0 ? ((pureDirectLossCount / trackedCount) * 100).toFixed(1) : '0.0'}%)</span></strong>
           </div>
         </div>
 
