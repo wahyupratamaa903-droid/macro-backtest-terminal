@@ -55,7 +55,7 @@
 
   function bridgeGet() {
     return window.__XAU_SIM_BRIDGE__ ? window.__XAU_SIM_BRIDGE__.getState() : {
-      balance: 10000, initialBalance: 10000, closedTrades: [], openPositions: [],
+      instrument: 'XAUUSD', balance: 10000, initialBalance: 10000, closedTrades: [], openPositions: [],
       appliedStartIso: '2009-12-25', appliedEndIso: '2020-12-31', currentIndex: 0, rangeStartCursor: 0
     };
   }
@@ -188,6 +188,7 @@
     if (!ses) return null;
 
     const live = bridgeGet();
+    ses.instrument = live.instrument || ses.instrument || 'XAUUSD';
     ses.initialBalance = live.initialBalance;
     ses.balance = live.balance;
     ses.closedTrades = live.closedTrades;
@@ -431,6 +432,7 @@
       name,
       rangePreset,
       leverage,
+      instrument: bridgeGet().instrument || 'XAUUSD',
       initialBalance: initBal,
       balance: initBal,
       appliedStartIso: startIso,
@@ -496,7 +498,7 @@
     const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(ses.id)}`;
 
     document.getElementById('shareCardHeaderInfo').innerHTML = `
-      <strong>${ses.name}</strong> • Leverage <code>1:${ses.leverage || 500}</code> • <code>${ses.appliedStartIso || ''} s/d ${ses.appliedEndIso || ''}</code>
+      <strong>${ses.name}</strong> • <code>${ses.instrument || 'XAUUSD'}</code> • Leverage <code>1:${ses.leverage || 500}</code> • <code>${ses.appliedStartIso || ''} s/d ${ses.appliedEndIso || ''}</code>
     `;
 
     const pnlColor = metrics.netPnl >= 0 ? '#34d399' : '#f87171';
@@ -531,11 +533,11 @@
     const url = document.getElementById('shareUrlInput').value;
     const ses = sessionsStore.find((s) => s.id === activeSessionId) || sharedSessionSnapshot;
     const metrics = ses ? computeSessionMetrics(ses) : { netPct: '0', winRate: '0', totalTrades: 0 };
-    const text = `Evaluasi Backtest XAUUSD — ${ses?.name || 'Sesi Replay'}\nNet PnL: ${metrics.netPct}% | Win Rate: ${metrics.winRate}% (${metrics.totalTrades} trade)\nLihat grafik & jurnal lengkap:`;
+    const text = `Evaluasi Backtest ${ses?.instrument || 'XAUUSD'} — ${ses?.name || 'Sesi Replay'}\nNet PnL: ${metrics.netPct}% | Win Rate: ${metrics.winRate}% (${metrics.totalTrades} trade)\nLihat grafik & jurnal lengkap:`;
 
     if (navigator.share) {
       try {
-        await navigator.share({ title: ses?.name || 'Evaluasi Backtest XAUUSD', text, url });
+        await navigator.share({ title: ses?.name || `Evaluasi Backtest ${ses?.instrument || 'XAUUSD'}`, text, url });
         return;
       } catch (_) {}
     }

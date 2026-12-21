@@ -44,9 +44,51 @@ window.__GET_INITIAL_SAVED_RANGE__ = function () {
 // === END BOOT SAVED PERIOD RANGE HELPER ===
 
 const INITIAL_BALANCE = 10000;
-    const PIP_SIZE = 0.1;
-    const PIP_VALUE_PER_LOT = 10;
+    const INSTRUMENT_CONFIGS = {
+      XAUUSD: { code: 'XAUUSD', label: 'XAU/USD', pipSize: 0.1, decimals: 2, pipValuePerLot: 10, defaultSl: 200, defaultTp: 400, altTp: 600, slStep: 10, slMin: 10, liveSource: 'Swissquote Spot XAU/USD' },
+      EURUSD: { code: 'EURUSD', label: 'EUR/USD', pipSize: 0.0001, decimals: 5, pipValuePerLot: 10, defaultSl: 25, defaultTp: 50, altTp: 75, slStep: 1, slMin: 1, liveSource: 'Swissquote Spot EUR/USD' }
+    };
+    function resolveSimPair(raw) {
+      const clean = String(raw || '').toUpperCase().replace(/[^A-Z]/g, '');
+      return clean === 'EURUSD' ? 'EURUSD' : 'XAUUSD';
+    }
+    function getInitialSavedPair() {
+      try {
+        const activeId = localStorage.getItem('xau_replay_active_session_id_v1');
+        const sesRaw = localStorage.getItem('xau_replay_isolated_sessions_v1');
+        const list = sesRaw ? JSON.parse(sesRaw) : [];
+        const ses = Array.isArray(list) ? list.find((item) => item.id === activeId) : null;
+        if (ses && ses.instrument) return resolveSimPair(ses.instrument);
+        if (ses && Array.isArray(ses.closedTrades) && ses.closedTrades[0]?.instrument) return resolveSimPair(ses.closedTrades[0].instrument);
+        if (ses && Array.isArray(ses.closedTrades) && Number(ses.closedTrades[0]?.entryPrice) > 0 && Number(ses.closedTrades[0]?.entryPrice) < 50) return 'EURUSD';
+        const saved = localStorage.getItem('mbt_replay_pair_v1');
+        if (saved) return resolveSimPair(saved);
+      } catch (_) {}
+      return 'XAUUSD';
+    }
+    function getInstCfg(code) {
+      return INSTRUMENT_CONFIGS[resolveSimPair(code || activeInstrument)];
+    }
+    function fmtPx(val, code) {
+      const num = Number(val);
+      if (!Number.isFinite(num)) return '-';
+      return num.toFixed(getInstCfg(code).decimals);
+    }
+    function roundPx(val, code) {
+      const num = Number(val);
+      if (!Number.isFinite(num)) return 0;
+      return Number(num.toFixed(getInstCfg(code).decimals));
+    }
+    let activeInstrument = getInitialSavedPair();
+    let PIP_SIZE = getInstCfg(activeInstrument).pipSize;
+    let PRICE_DECIMALS = getInstCfg(activeInstrument).decimals;
+    let PIP_VALUE_PER_LOT = getInstCfg(activeInstrument).pipValuePerLot;
     const STORAGE_KEY = 'mbt_replay_persistent_journal_v1';
+    const pairCandleMaps = { XAUUSD: new Map(), EURUSD: new Map() };
+    const pairFetchedRanges = { XAUUSD: [], EURUSD: [] };
+    let __xauArchiveLoaded = false;
+    let __isFetchingPairData = false;
+    let __pairFetchSeq = 0;
 
     let rawArchiveCandles = [];
     let rawArchiveEvents = [];
@@ -60,7 +102,7 @@ const INITIAL_BALANCE = 10000;
     let isLiveMode = false;
     let liveLoopTimer = null;
     let liveSeq = 0;
-    let latestQuote = { bid: null, ask: null, mid: null, source: 'Swissquote Spot XAU/USD' };
+    let latestQuote = { bid: null, ask: null, mid: null, source: getInstCfg(activeInstrument).liveSource };
 
     let stateHistoryStack = [];
     let cloudSyncTimer = null;
@@ -123,8 +165,212 @@ const INITIAL_BALANCE = 10000;
       downColor: '#ef4444',
       borderVisible: false,
       wickUpColor: '#10b981',
-      wickDownColor: '#ef4444'
+      wickDownColor: '#ef4444',
+      priceFormat: {
+        type: 'price',
+        precision: PRICE_DECIMALS,
+        minMove: Number((1 / Math.pow(10, PRICE_DECIMALS)).toFixed(PRICE_DECIMALS))
+      }
     });
+
+    function mergePairRanges(ranges) {
+      if (!ranges.length) return [];
+      const sorted = ranges.slice().sort((a, b) => a.startSec - b.startSec);
+      const out = [{ startSec: sorted[0].startSec, endSec: sorted[0].endSec }];
+      for (let i = 1; i < sorted.length; i++) {
+        const last = out[out.length - 1];
+        if (sorted[i].startSec <= last.endSec + 172800) {
+          last.endSec = Math.max(last.endSec, sorted[i].endSec);
+        } else {
+          out.push({ startSec: sorted[i].startSec, endSec: sorted[i].endSec });
+        }
+      }
+      return out;
+    }
+
+    function recordPairRange(pair, startSec, endSec) {
+      if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return;
+      pairFetchedRanges[pair].push({ startSec, endSec });
+      pairFetchedRanges[pair] = mergePairRanges(pairFetchedRanges[pair]);
+    }
+
+    function isPairRangeCovered(pair, startSec, endSec) {
+      if (pair === 'XAUUSD') return __xauArchiveLoaded;
+      const nowSafe = Math.floor(Date.now() / 1000) - 86400;
+      const reqEnd = Math.min(endSec, nowSafe);
+      if (reqEnd <= startSec) return true;
+      return pairFetchedRanges[pair].some((r) => r.startSec <= startSec + 172800 && r.endSec >= reqEnd);
+    }
+
+    function syncInstrumentUi(resetInputs = false) {
+      const cfg = getInstCfg(activeInstrument);
+      const sel = document.getElementById('replayPairSelect');
+      if (sel && sel.value !== cfg.code) sel.value = cfg.code;
+
+      const brand = document.querySelector('header .brand');
+      if (brand) brand.textContent = `⚡ ${cfg.code} REPLAY PRO`;
+      document.title = `${cfg.code} Real-Time & Market Replay Pro — Macro Backtest Terminal`;
+
+      try {
+        candleSeries.applyOptions({
+          priceFormat: {
+            type: 'price',
+            precision: cfg.decimals,
+            minMove: Number((1 / Math.pow(10, cfg.decimals)).toFixed(cfg.decimals))
+          }
+        });
+        chart.priceScale('right').applyOptions({ autoScale: true });
+      } catch (_) {}
+
+      const slEl = document.getElementById('slPipsInput');
+      const tpEl = document.getElementById('tpPipsInput');
+      if (slEl) {
+        slEl.min = String(cfg.slMin);
+        slEl.step = String(cfg.slStep);
+        if (resetInputs) slEl.value = String(cfg.defaultSl);
+      }
+      if (tpEl) {
+        tpEl.min = String(cfg.slMin);
+        tpEl.step = String(cfg.slStep);
+        if (resetInputs) tpEl.value = String(cfg.defaultTp);
+      }
+      const rrChips = document.querySelectorAll('[data-rr]');
+      if (rrChips[0]) {
+        rrChips[0].dataset.rr = `${cfg.defaultSl},${cfg.defaultTp}`;
+        rrChips[0].textContent = `1:2 (${cfg.defaultSl}/${cfg.defaultTp})`;
+        if (resetInputs) rrChips[0].classList.add('active');
+      }
+      if (rrChips[1]) {
+        rrChips[1].dataset.rr = `${cfg.defaultSl},${cfg.altTp}`;
+        rrChips[1].textContent = `1:3 (${cfg.defaultSl}/${cfg.altTp})`;
+        if (resetInputs) rrChips[1].classList.remove('active');
+      }
+      const badge = document.getElementById('dataSourceBadge');
+      if (badge && !isLiveMode) badge.textContent = `DUKASCOPY ${cfg.label} H4`;
+    }
+
+    async function fetchPairCandles(pair, startIso, endIso, jumpToStart = true) {
+      const cfg = getInstCfg(pair);
+      const mySeq = ++__pairFetchSeq;
+      __isFetchingPairData = true;
+      const clockEl = document.getElementById('simClock');
+      if (clockEl) clockEl.textContent = `Mengunduh data asli Dukascopy ${cfg.label} H4...`;
+      try {
+        const url = pair === 'XAUUSD'
+          ? '/api/xau-strategy?startYear=2010&endYear=2026'
+          : `/api/replay-candles?instrument=EURUSD&timeframe=H4&startDate=${encodeURIComponent(startIso)}&endDate=${encodeURIComponent(endIso)}`;
+        const res = await fetch(url);
+        const json = await res.json();
+        if (mySeq !== __pairFetchSeq) return;
+        if (!res.ok || (pair === 'EURUSD' && !json.ok)) {
+          throw new Error(json?.error || `HTTP ${res.status}`);
+        }
+        const rawList = Array.isArray(json.candles)
+          ? json.candles
+          : collectArraysFromPayload(json).rawCandles;
+        const cMap = pairCandleMaps[pair];
+        for (const item of rawList) {
+          const norm = normalizeCandle(item);
+          if (norm) cMap.set(norm.time, norm);
+        }
+        if (pair === 'XAUUSD' && cMap.size > 0) {
+          __xauArchiveLoaded = true;
+        } else if (pair === 'EURUSD' && rawList.length > 0) {
+          const sSec = Math.floor(Date.parse(`${startIso}T00:00:00+07:00`) / 1000);
+          const eSec = Math.min(Math.floor(Date.now() / 1000), Math.floor(Date.parse(`${endIso}T23:59:59+07:00`) / 1000));
+          recordPairRange('EURUSD', sSec, eSec);
+        }
+        if (activeInstrument === pair) {
+          rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
+          __isFetchingPairData = false;
+          applySelectedDateRange(jumpToStart);
+          if (allCandles.length > 0) {
+            showToast(`Siap! ${cfg.label} — ${allCandles.length} candle H4 dimuat.`);
+          } else {
+            showToast(`Data ${cfg.label} kosong pada rentang ini.`, true);
+          }
+          return;
+        }
+      } catch (err) {
+        if (mySeq === __pairFetchSeq) {
+          if (clockEl) clockEl.textContent = `Gagal memuat ${cfg.label}: ${err.message}`;
+          showToast(`Gagal memuat data ${cfg.label}: ${err.message}`, true);
+        }
+      } finally {
+        if (mySeq === __pairFetchSeq) __isFetchingPairData = false;
+      }
+    }
+
+    function setActiveInstrument(rawCode, opts = {}) {
+      const next = resolveSimPair(rawCode);
+      const fromSession = Boolean(opts.fromSession);
+      const prev = activeInstrument;
+      if (!fromSession && next === prev) return true;
+
+      if (!fromSession && !window.__IS_APPLYING_SESSION__) {
+        if (openPositions.length > 0 || closedTrades.length > 0) {
+          const nextCfg = getInstCfg(next);
+          const parts = [];
+          if (openPositions.length > 0) parts.push(`${openPositions.length} posisi aktif akan ditutup`);
+          if (closedTrades.length > 0) parts.push(`${closedTrades.length} transaksi jurnal akan direset ke saldo awal`);
+          const ok = window.confirm(
+            `Pindah pair ke ${nextCfg.label}?\n\n• ${parts.join('\n• ')}\n\nSupaya hasil XAU/USD & EUR/USD tidak bercampur. (Gunakan "+ Buat backtest" jika ingin menyimpan sesi ini.)`
+          );
+          if (!ok) {
+            const sel = document.getElementById('replayPairSelect');
+            if (sel) sel.value = prev;
+            return false;
+          }
+        }
+        openPositions.forEach(clearPriceLines);
+        openPositions = [];
+        closedTrades = [];
+        balance = INITIAL_BALANCE;
+        peakEquity = INITIAL_BALANCE;
+        maxDrawdownPct = 0;
+        equityHistory = [INITIAL_BALANCE];
+        stateHistoryStack = [];
+      }
+
+      stopPlayback();
+      stopLiveMode();
+
+      activeInstrument = next;
+      const cfg = getInstCfg(next);
+      PIP_SIZE = cfg.pipSize;
+      PRICE_DECIMALS = cfg.decimals;
+      PIP_VALUE_PER_LOT = cfg.pipValuePerLot;
+      latestQuote = { bid: null, ask: null, mid: null, source: cfg.liveSource };
+      if (!fromSession) {
+        try { localStorage.setItem('mbt_replay_pair_v1', next); } catch (_) {}
+      }
+
+      rawArchiveCandles = Array.from(pairCandleMaps[next].values()).sort((a, b) => a.time - b.time);
+      const pairChanged = prev !== next;
+      if (pairChanged) {
+        allCandles = [];
+        currentIndex = 0;
+        try { candleSeries.setData([]); } catch (_) {}
+      }
+
+      syncInstrumentUi(pairChanged || !opts.keepInputs);
+
+      if (!fromSession) {
+        updateAnalytics();
+        persistJournalNow(false);
+        applySelectedDateRange(true);
+      }
+      return true;
+    }
+
+    syncInstrumentUi(true);
+    const __pairSelEl = document.getElementById('replayPairSelect');
+    if (__pairSelEl) {
+      __pairSelEl.value = activeInstrument;
+      __pairSelEl.addEventListener('change', () => {
+        setActiveInstrument(__pairSelEl.value, { fromSession: false });
+      });
+    }
 
     window.addEventListener('resize', () => {
       chart.resize(chartEl.clientWidth, chartEl.clientHeight);
@@ -344,7 +590,7 @@ const INITIAL_BALANCE = 10000;
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: `[AUTO-SAVE] Jurnal Replay XAUUSD • ${totalTrades} Trades`,
+            title: `[AUTO-SAVE] Jurnal Replay ${activeInstrument} • ${totalTrades} Trades`,
             dateRange: `${appliedStartIso} s/d ${appliedEndIso}`,
             totalTrades,
             winRate,
@@ -807,6 +1053,18 @@ const INITIAL_BALANCE = 10000;
       const endSec = Math.floor(Date.parse(`${appliedEndIso}T23:59:59+07:00`) / 1000);
       const newRangeKey = `${appliedStartIso}|${appliedEndIso}`;
 
+      if (!isPairRangeCovered(activeInstrument, startSec, endSec)) {
+        allCandles = [];
+        currentIndex = 0;
+        try { candleSeries.setData([]); } catch (_) {}
+        allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
+        populateMacroEventsUI();
+        if (!__isFetchingPairData) {
+          fetchPairCandles(activeInstrument, appliedStartIso, appliedEndIso, jumpToStart);
+        }
+        return;
+      }
+
       if (!rawArchiveCandles.length) {
         allEvents = rawArchiveEvents.filter((e) => e.time >= startSec && e.time <= endSec);
         populateMacroEventsUI();
@@ -847,9 +1105,10 @@ const INITIAL_BALANCE = 10000;
             const nPos = openPositions.length;
             if (closePx > 0) {
               for (const pos of openPositions) {
+                const __sCfg = getInstCfg(pos.instrument || activeInstrument);
                 const diff = pos.side === 'BUY' ? (closePx - pos.entryPrice) : (pos.entryPrice - closePx);
-                const pips = Number((diff / PIP_SIZE).toFixed(1));
-                switchPnl += Number((pips * PIP_VALUE_PER_LOT * pos.lot).toFixed(2));
+                const pips = Number((diff / __sCfg.pipSize).toFixed(1));
+                switchPnl += Number((pips * __sCfg.pipValuePerLot * pos.lot).toFixed(2));
                 clearPriceLines(pos);
               }
             } else {
@@ -994,8 +1253,13 @@ const INITIAL_BALANCE = 10000;
       clockEl.textContent = 'Mengunduh data asli Dukascopy & Arsip Berita...';
 
       try {
+        const bootPair = activeInstrument;
+        const candleUrl = bootPair === 'EURUSD'
+          ? `/api/replay-candles?instrument=EURUSD&timeframe=H4&startDate=${encodeURIComponent(appliedStartIso)}&endDate=${encodeURIComponent(appliedEndIso)}`
+          : '/api/xau-strategy?startYear=2010&endYear=2026';
+
         const [stratRes, newsRes, histRes] = await Promise.allSettled([
-          fetch('/api/xau-strategy?startYear=2010&endYear=2026'),
+          fetch(candleUrl),
           fetch('/api/replay-news'),
           fetch('/api/history')
         ]);
@@ -1004,15 +1268,27 @@ const INITIAL_BALANCE = 10000;
         const newsJson = newsRes.status === 'fulfilled' && newsRes.value.ok ? await newsRes.value.json() : {};
         const histJson = histRes.status === 'fulfilled' && histRes.value.ok ? await histRes.value.json() : {};
 
-        const { rawCandles } = collectArraysFromPayload(stratJson);
+        const rawCandles = Array.isArray(stratJson.candles)
+          ? stratJson.candles
+          : collectArraysFromPayload(stratJson).rawCandles;
         const { rawEvents: histEvents } = collectArraysFromPayload(histJson);
 
-        const cMap = new Map();
+        const cMap = pairCandleMaps[bootPair];
+        cMap.clear();
         for (const item of rawCandles) {
           const norm = normalizeCandle(item);
           if (norm) cMap.set(norm.time, norm);
         }
-        rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
+        if (bootPair === 'XAUUSD' && cMap.size > 0) {
+          __xauArchiveLoaded = true;
+        } else if (bootPair === 'EURUSD' && stratJson.ok && rawCandles.length > 0) {
+          const __bs = Math.floor(Date.parse(`${appliedStartIso}T00:00:00+07:00`) / 1000);
+          const __be = Math.min(Math.floor(Date.now() / 1000), Math.floor(Date.parse(`${appliedEndIso}T23:59:59+07:00`) / 1000));
+          recordPairRange('EURUSD', __bs, __be);
+        }
+        if (activeInstrument === bootPair) {
+          rawArchiveCandles = Array.from(cMap.values()).sort((a, b) => a.time - b.time);
+        }
 
         const taggedEvents = [];
         for (const rawEv of [...histEvents, ...(Array.isArray(histJson) ? histJson : [])]) {
@@ -1113,9 +1389,10 @@ const INITIAL_BALANCE = 10000;
       document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
 
       try {
-        const res = await fetch('/api/live-xau');
+        const reqPair = activeInstrument;
+        const res = await fetch(`/api/live-xau?pair=${encodeURIComponent(reqPair)}`);
         const json = await res.json();
-        if (!isLiveMode || mySeq !== liveSeq) return;
+        if (!isLiveMode || mySeq !== liveSeq || reqPair !== activeInstrument) return;
 
         if (json.ok && json.price) {
           const livePrice = Number(json.price);
@@ -1123,7 +1400,7 @@ const INITIAL_BALANCE = 10000;
             bid: Number(json.bid || livePrice),
             ask: Number(json.ask || livePrice),
             mid: livePrice,
-            source: json.source || 'Spot XAU/USD'
+            source: json.source || getInstCfg(reqPair).liveSource
           };
 
           const h4Bucket = Math.floor(nowSec / 14400) * 14400;
@@ -1153,7 +1430,7 @@ const INITIAL_BALANCE = 10000;
           evaluateOpenPositionsOnCandle(last);
           updateHudAndPositions(last);
           document.getElementById('simClock').textContent = `${formatWib(nowSec)} (LIVE)`;
-          document.getElementById('simPrice').textContent = `${livePrice.toFixed(2)} (B:${latestQuote.bid.toFixed(2)} / A:${latestQuote.ask.toFixed(2)})`;
+          document.getElementById('simPrice').textContent = `${activeInstrument}: ${fmtPx(livePrice)} (B:${fmtPx(latestQuote.bid)} / A:${fmtPx(latestQuote.ask)})`;
           document.getElementById('dataSourceBadge').textContent = `🔴 ${latestQuote.source.toUpperCase()}`;
         }
       } catch (_) {}
@@ -1181,7 +1458,7 @@ const INITIAL_BALANCE = 10000;
       renderReplayState(true);
       chart.timeScale().scrollToRealTime();
       runLiveCycle(liveSeq);
-      showToast('Live Real-Time XAU/USD aktif');
+      showToast(`Live Real-Time ${getInstCfg().label} aktif`);
     }
 
     function stopLiveMode() {
@@ -1211,14 +1488,16 @@ const INITIAL_BALANCE = 10000;
         const rDist = (Number.isFinite(pos.rDist) && pos.rDist > 0)
           ? pos.rDist
           : Math.abs(pos.entryPrice - origSl);
-        const hasValidR = rDist > PIP_SIZE;
+        const __evCfg = getInstCfg(pos.instrument || activeInstrument);
+        const hasValidR = rDist > __evCfg.pipSize;
         const oneRPrice = Number.isFinite(pos.beTriggerPrice)
           ? pos.beTriggerPrice
-          : Number((isBuy ? pos.entryPrice + rDist : pos.entryPrice - rDist).toFixed(2));
+          : roundPx(isBuy ? pos.entryPrice + rDist : pos.entryPrice - rDist, __evCfg.code);
         const twoRPrice = Number.isFinite(pos.twoRPrice)
           ? pos.twoRPrice
-          : Number((isBuy ? pos.entryPrice + rDist * 2 : pos.entryPrice - rDist * 2).toFixed(2));
-        const moveThr = hasValidR ? Math.max(PIP_SIZE * 10, rDist * 0.15) : PIP_SIZE * 10;
+          : roundPx(isBuy ? pos.entryPrice + rDist * 2 : pos.entryPrice - rDist * 2, __evCfg.code);
+        const __minThr = __evCfg.code === 'EURUSD' ? __evCfg.pipSize * 2 : __evCfg.pipSize * 10;
+        const moveThr = hasValidR ? Math.max(__minThr, rDist * 0.15) : __minThr;
 
         if (typeof pos.barsSeen !== 'number') pos.barsSeen = 0;
         pos.barsSeen += 1;
@@ -1383,9 +1662,10 @@ const INITIAL_BALANCE = 10000;
 
     function closePosition(pos, exitPrice, exitTime, reason, removeFromArray = true, saveNow = true) {
       clearPriceLines(pos);
+      const __posCfg = getInstCfg(pos.instrument || activeInstrument);
       const diff = pos.side === 'BUY' ? (exitPrice - pos.entryPrice) : (pos.entryPrice - exitPrice);
-      const pips = Number((diff / PIP_SIZE).toFixed(1));
-      const pnl = Number((pips * PIP_VALUE_PER_LOT * pos.lot).toFixed(2));
+      const pips = Number((diff / __posCfg.pipSize).toFixed(1));
+      const pnl = Number((pips * __posCfg.pipValuePerLot * pos.lot).toFixed(2));
       balance = Number((balance + pnl).toFixed(2));
       equityHistory.push(balance);
 
@@ -1393,7 +1673,7 @@ const INITIAL_BALANCE = 10000;
       const __rDist = (Number.isFinite(pos.rDist) && pos.rDist > 0)
         ? pos.rDist
         : Math.abs(pos.entryPrice - __origSl);
-      const __pathTracked = pos.pathTracked === true && __rDist > PIP_SIZE;
+      const __pathTracked = pos.pathTracked === true && __rDist > __posCfg.pipSize;
       const __hit2RNoRetest = __pathTracked && Boolean(pos.hit2R) && (
         pos.hit2RLocked ? Boolean(pos.hit2RNoRetest) : !pos.returnedToEntryAfterFav
       );
@@ -1403,6 +1683,9 @@ const INITIAL_BALANCE = 10000;
 
       closedTrades.unshift({
         id: pos.id,
+        instrument: __posCfg.code,
+        pipSize: __posCfg.pipSize,
+        decimals: __posCfg.decimals,
         side: pos.side,
         lot: pos.lot,
         entryTime: pos.entryTime,
@@ -1438,20 +1721,26 @@ const INITIAL_BALANCE = 10000;
       if (!candle) return;
       pushStateSnapshot();
 
+      const __ordCfg = getInstCfg(activeInstrument);
       const lot = Math.max(0.01, Number(document.getElementById('lotInput').value || 0.1));
-      const slPips = Math.max(10, Number(document.getElementById('slPipsInput').value || 200));
-      const tpPips = Math.max(10, Number(document.getElementById('tpPipsInput').value || 400));
+      const slPips = Math.max(__ordCfg.slMin, Number(document.getElementById('slPipsInput').value || __ordCfg.defaultSl));
+      const tpPips = Math.max(__ordCfg.slMin, Number(document.getElementById('tpPipsInput').value || __ordCfg.defaultTp));
 
-      const entryPrice = isLiveMode && latestQuote.ask && latestQuote.bid
-        ? (side === 'BUY' ? latestQuote.ask : latestQuote.bid)
-        : candle.close;
+      const entryPrice = roundPx(
+        isLiveMode && latestQuote.ask && latestQuote.bid
+          ? (side === 'BUY' ? latestQuote.ask : latestQuote.bid)
+          : candle.close,
+        __ordCfg.code
+      );
 
-      const slPrice = side === 'BUY'
-        ? Number((entryPrice - slPips * PIP_SIZE).toFixed(2))
-        : Number((entryPrice + slPips * PIP_SIZE).toFixed(2));
-      const tpPrice = side === 'BUY'
-        ? Number((entryPrice + tpPips * PIP_SIZE).toFixed(2))
-        : Number((entryPrice - tpPips * PIP_SIZE).toFixed(2));
+      const slPrice = roundPx(
+        side === 'BUY' ? (entryPrice - slPips * __ordCfg.pipSize) : (entryPrice + slPips * __ordCfg.pipSize),
+        __ordCfg.code
+      );
+      const tpPrice = roundPx(
+        side === 'BUY' ? (entryPrice + tpPips * __ordCfg.pipSize) : (entryPrice - tpPips * __ordCfg.pipSize),
+        __ordCfg.code
+      );
 
       const flipOn = Boolean(document.getElementById('simFlipCloseToggle')?.checked);
       const oppPositions = flipOn ? openPositions.filter((p) => p.side !== side) : [];
@@ -1463,11 +1752,14 @@ const INITIAL_BALANCE = 10000;
       }
 
       const rDist = Math.abs(entryPrice - slPrice);
-      const beTriggerPrice = Number((side === 'BUY' ? entryPrice + rDist : entryPrice - rDist).toFixed(2));
-      const twoRPrice = Number((side === 'BUY' ? entryPrice + rDist * 2 : entryPrice - rDist * 2).toFixed(2));
+      const beTriggerPrice = roundPx(side === 'BUY' ? entryPrice + rDist : entryPrice - rDist, __ordCfg.code);
+      const twoRPrice = roundPx(side === 'BUY' ? entryPrice + rDist * 2 : entryPrice - rDist * 2, __ordCfg.code);
 
       const pos = {
         id: nextOrderId++,
+        instrument: __ordCfg.code,
+        pipSize: __ordCfg.pipSize,
+        decimals: __ordCfg.decimals,
         side,
         lot,
         entryPrice,
@@ -1498,9 +1790,9 @@ const INITIAL_BALANCE = 10000;
       updateHudAndPositions(candle);
       if (oppPositions.length > 0) {
         persistJournalNow(true);
-        showToast(`${side} ${lot} lot @ ${entryPrice.toFixed(2)} (tutup ${oppPositions.length} posisi lawan)`);
+        showToast(`${side} ${lot} lot @ ${fmtPx(entryPrice, __ordCfg.code)} (tutup ${oppPositions.length} posisi lawan)`);
       } else {
-        showToast(`${side} ${lot} lot @ ${entryPrice.toFixed(2)}`);
+        showToast(`${side} ${lot} lot @ ${fmtPx(entryPrice, __ordCfg.code)}`);
       }
     }
 
@@ -1700,7 +1992,7 @@ const INITIAL_BALANCE = 10000;
       if (!isLiveMode) {
         document.getElementById('simClock').textContent = formatWib(currentCandle.time);
         document.getElementById('dataSourceBadge').textContent = getMarketSessionWib(currentCandle.time);
-        document.getElementById('simPrice').textContent = `XAUUSD: ${currentCandle.close.toFixed(2)}`;
+        document.getElementById('simPrice').textContent = `${activeInstrument}: ${fmtPx(currentCandle.close)}`;
       }
 
       const justReleased = revealedEvents.filter((e) => currentCandle.time - e.time >= 0 && currentCandle.time - e.time <= 14400);
@@ -1730,8 +2022,8 @@ const INITIAL_BALANCE = 10000;
 
       const buyPx = isLiveMode && latestQuote.ask ? latestQuote.ask : currentCandle.close;
       const sellPx = isLiveMode && latestQuote.bid ? latestQuote.bid : currentCandle.close;
-      document.getElementById('buyPriceTag').textContent = `${buyPx.toFixed(2)}`;
-      document.getElementById('sellPriceTag').textContent = `${sellPx.toFixed(2)}`;
+      document.getElementById('buyPriceTag').textContent = `${fmtPx(buyPx)}`;
+      document.getElementById('sellPriceTag').textContent = `${fmtPx(sellPx)}`;
 
       let floatingUsd = 0;
       const openListEl = document.getElementById('openPositionsList');
@@ -1741,16 +2033,17 @@ const INITIAL_BALANCE = 10000;
         openListEl.innerHTML = openPositions.map((pos) => {
           const exitRef = pos.side === 'BUY' ? sellPx : buyPx;
           const diff = pos.side === 'BUY' ? (exitRef - pos.entryPrice) : (pos.entryPrice - exitRef);
-          const pips = Number((diff / PIP_SIZE).toFixed(1));
-          const usd = Number((pips * PIP_VALUE_PER_LOT * pos.lot).toFixed(2));
+          const __opCfg = getInstCfg(pos.instrument || activeInstrument);
+          const pips = Number((diff / __opCfg.pipSize).toFixed(1));
+          const usd = Number((pips * __opCfg.pipValuePerLot * pos.lot).toFixed(2));
           floatingUsd += usd;
           const color = usd >= 0 ? 'var(--green)' : 'var(--red)';
           return `
             <div class="pos-item mono">
               <div>
                 <strong class="${pos.side === 'BUY' ? 'badge-buy' : 'badge-sell'}">${pos.side} ${pos.lot}</strong>
-                <span>@ ${pos.entryPrice.toFixed(2)}</span>
-                <div style="font-size:10px;color:var(--muted);">${pos.beTriggered ? '<span style="color:#f59e0b;font-weight:700;">🛡️ BE</span>' : 'SL'}: ${pos.slPrice.toFixed(2)} | TP: ${pos.tpPrice.toFixed(2)}</div>
+                <span>@ ${fmtPx(pos.entryPrice, __opCfg.code)}</span>
+                <div style="font-size:10px;color:var(--muted);">${pos.beTriggered ? '<span style="color:#f59e0b;font-weight:700;">🛡️ BE</span>' : 'SL'}: ${fmtPx(pos.slPrice, __opCfg.code)} | TP: ${fmtPx(pos.tpPrice, __opCfg.code)}</div>
               </div>
               <div style="display:flex;align-items:center;gap:6px;">
                 <strong style="color:${color};">${pips >= 0 ? '+' : ''}${pips}p (${usd >= 0 ? '+$' : '-$'}${Math.abs(usd).toFixed(2)})</strong>
@@ -1841,8 +2134,8 @@ const INITIAL_BALANCE = 10000;
             <td class="${t.side === 'BUY' ? 'badge-buy' : 'badge-sell'}">${t.side}</td>
             <td>${t.lot}</td>
             <td>${formatWib(t.entryTime)}</td>
-            <td>${t.entryPrice.toFixed(2)}</td>
-            <td>${t.exitPrice.toFixed(2)}</td>
+            <td>${fmtPx(t.entryPrice, t.instrument || activeInstrument)}</td>
+            <td>${fmtPx(t.exitPrice, t.instrument || activeInstrument)}</td>
             <td>${t.reason}</td>
             <td style="color:${t.pips >= 0 ? 'var(--green)' : 'var(--red)'};">${t.pips >= 0 ? '+' : ''}${t.pips}</td>
             <td style="color:${t.pnl >= 0 ? 'var(--green)' : 'var(--red)'};">${t.pnl >= 0 ? '+$' : '-$'}${Math.abs(t.pnl).toFixed(2)}</td>
@@ -1915,7 +2208,7 @@ const INITIAL_BALANCE = 10000;
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: `${isLiveMode ? 'Live' : 'Replay'} XAUUSD H4 • ${period}`,
+            title: `${isLiveMode ? 'Live' : 'Replay'} ${activeInstrument} H4 • ${period}`,
             dateRange: period,
             totalTrades,
             winRate,
@@ -1941,7 +2234,7 @@ const INITIAL_BALANCE = 10000;
       const c = chartEl.querySelector('canvas');
       if (!c) return;
       const link = document.createElement('a');
-      link.download = `XAUUSD-${isLiveMode ? 'Live' : 'Replay'}-${Date.now()}.png`;
+      link.download = `${activeInstrument}-${isLiveMode ? 'Live' : 'Replay'}-${Date.now()}.png`;
       link.href = c.toDataURL('image/png');
       link.click();
       showToast('Snapshot PNG diunduh!');
@@ -1966,9 +2259,10 @@ const INITIAL_BALANCE = 10000;
     });
 
     document.getElementById('risk1PctChip').onclick = () => {
-      const slPips = Math.max(10, Number(document.getElementById('slPipsInput').value || 200));
+      const __rCfg = getInstCfg(activeInstrument);
+      const slPips = Math.max(__rCfg.slMin, Number(document.getElementById('slPipsInput').value || __rCfg.defaultSl));
       const riskUsd = balance * 0.01;
-      const calcLot = Math.max(0.01, Number((riskUsd / (slPips * PIP_VALUE_PER_LOT)).toFixed(2)));
+      const calcLot = Math.max(0.01, Number((riskUsd / (slPips * __rCfg.pipValuePerLot)).toFixed(2)));
       document.getElementById('lotInput').value = calcLot;
       showToast(`Auto 1% Risk ($${riskUsd.toFixed(0)}): ${calcLot} lot`);
     };
@@ -2224,6 +2518,7 @@ window.__XAU_SIM_BRIDGE__ = {
     const startEl = document.getElementById('startDate');
     const endEl = document.getElementById('endDate');
     return {
+      instrument: activeInstrument,
       balance: bal,
       initialBalance: initBal,
       closedTrades: JSON.parse(JSON.stringify(trades)),
@@ -2244,6 +2539,15 @@ window.__XAU_SIM_BRIDGE__ = {
     try {
       const initBal = Number(ses.initialBalance) || ((typeof INITIAL_BALANCE !== 'undefined') ? Number(INITIAL_BALANCE) : 10000);
       const targetTrades = Array.isArray(ses.closedTrades) ? JSON.parse(JSON.stringify(ses.closedTrades)).filter((t) => t && typeof t === 'object' && !Array.isArray(t)) : [];
+      const __targetInst = ses.instrument
+        ? resolveSimPair(ses.instrument)
+        : (targetTrades[0]?.instrument
+            ? resolveSimPair(targetTrades[0].instrument)
+            : (targetTrades[0] && Number(targetTrades[0].entryPrice) > 0 && Number(targetTrades[0].entryPrice) < 50 ? 'EURUSD' : 'XAUUSD'));
+      const __pairSwitchedInSession = typeof activeInstrument !== 'undefined' && __targetInst !== activeInstrument;
+      if (typeof setActiveInstrument === 'function') {
+        setActiveInstrument(__targetInst, { fromSession: true, keepInputs: !__pairSwitchedInSession });
+      }
       const netPnl = targetTrades.reduce((acc, t) => acc + (Number(t && (t.pnl ?? t.profit ?? 0)) || 0), 0);
       const exactBal = targetTrades.length ? Number((initBal + netPnl).toFixed(2)) : ((ses.balance !== null && ses.balance !== undefined && ses.balance !== '' && Number.isFinite(Number(ses.balance))) ? Number(ses.balance) : initBal);
 
@@ -2458,7 +2762,9 @@ window.__XAU_SIM_BRIDGE__ = {
 
     let pips = Number(tr.pips ?? tr.netPips ?? tr.pip ?? tr.points);
     if (!Number.isFinite(pips)) {
-      pips = isSell ? (entryPrice - exitPrice) * 10 : (exitPrice - entryPrice) * 10;
+      const __nInst = String(tr.instrument || tr.pair || (entryPrice > 0 && entryPrice < 50 ? 'EURUSD' : 'XAUUSD')).toUpperCase();
+      const __nMult = __nInst.includes('EURUSD') ? 10000 : 10;
+      pips = isSell ? (entryPrice - exitPrice) * __nMult : (exitPrice - entryPrice) * __nMult;
     }
 
     let pnl = Number(tr.pnl ?? tr.profit ?? tr.netPnl ?? tr.netProfit);
