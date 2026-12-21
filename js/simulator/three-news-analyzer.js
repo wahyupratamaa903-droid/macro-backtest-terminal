@@ -674,10 +674,11 @@
             <div class="fn-bar-win" style="width:${winPct}%;"></div>
             <div class="fn-bar-loss" style="width:${lossPct}%;"></div>
           </div>
-          <div class="fn-news-stats">
-            <div><span style="color:#34d399;">UNTUNG:</span> ${n.wins}x (${winPct.toFixed(0)}%)</div>
-            <div><span style="color:#f87171;">RUGI:</span> ${n.losses}x (${lossPct.toFixed(0)}%)${n.beCount > 0 ? ` <span style="color:#94a3b8;">• BE ${n.beCount}x</span>` : ''}</div>
-            <div>PF: <strong>${n.pf.toFixed(2)}</strong></div>
+          <div class="fn-news-stats" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;">
+            <div style="white-space:nowrap;"><span style="color:#34d399;">UNTUNG:</span> ${n.wins}x (${winPct.toFixed(0)}%)</div>
+            <div style="white-space:nowrap;"><span style="color:#f87171;">RUGI:</span> ${n.losses}x (${lossPct.toFixed(0)}%)</div>
+            ${n.beCount > 0 ? `<div style="white-space:nowrap;"><span style="color:#fbbf24;">BE:</span> ${n.beCount}x</div>` : ''}
+            <div style="white-space:nowrap;">PF: <strong>${n.pf.toFixed(2)}</strong></div>
           </div>
           <div class="fn-news-sub">
             <span>BUY WR: <strong>${buyWr}</strong> | SELL WR: <strong>${sellWr}</strong></span>

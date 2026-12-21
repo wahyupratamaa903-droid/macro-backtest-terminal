@@ -372,16 +372,12 @@ const INITIAL_BALANCE = 10000;
           const data = JSON.parse(raw);
           if (data && Array.isArray(data.closedTrades)) {
             closedTrades = data.closedTrades;
-            balance = Number.isFinite(data.balance) ? data.balance : INITIAL_BALANCE;
-            peakEquity = Number.isFinite(data.peakEquity) ? data.peakEquity : Math.max(INITIAL_BALANCE, balance);
-            maxDrawdownPct = Number.isFinite(data.maxDrawdownPct) ? data.maxDrawdownPct : 0;
-            if (closedTrades.length === 0 && openPositions.length === 0) {
-              peakEquity = Math.max(INITIAL_BALANCE, balance);
-              maxDrawdownPct = 0;
-            }
-            equityHistory = Array.isArray(data.equityHistory) && data.equityHistory.length
-              ? data.equityHistory
-              : [INITIAL_BALANCE, balance];
+            const __lsFbBal = Number.isFinite(data.balance) ? data.balance : INITIAL_BALANCE;
+            const __lsStats = __recomputeClosedStatsSim(INITIAL_BALANCE, closedTrades, __lsFbBal);
+            balance = __lsStats.balance;
+            peakEquity = __lsStats.peak;
+            maxDrawdownPct = __lsStats.maxDd;
+            equityHistory = __lsStats.eqCurve;
             const maxId = closedTrades.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
             nextOrderId = Math.max(Number(data.nextOrderId) || 1, maxId + 1);
             if (data.appliedStartIso && data.appliedEndIso) {
@@ -402,15 +398,12 @@ const INITIAL_BALANCE = 10000;
             if (autoItem) {
               const p = autoItem.payload;
               closedTrades = p.closedTrades;
-              balance = Number(p.balance ?? INITIAL_BALANCE);
-              peakEquity = Number(p.peakEquity ?? Math.max(INITIAL_BALANCE, balance));
-              maxDrawdownPct = Number(p.maxDrawdownPct ?? 0);
-              equityHistory = __normalizeEqNumsSim(p.equityHistory, INITIAL_BALANCE, balance);
-              if (closedTrades.length === 0 && openPositions.length === 0) {
-                peakEquity = Math.max(INITIAL_BALANCE, balance);
-                maxDrawdownPct = 0;
-                equityHistory = [balance];
-              }
+              const __clFbBal = Number(p.balance ?? INITIAL_BALANCE);
+              const __clStats = __recomputeClosedStatsSim(INITIAL_BALANCE, closedTrades, __clFbBal);
+              balance = __clStats.balance;
+              peakEquity = __clStats.peak;
+              maxDrawdownPct = __clStats.maxDd;
+              equityHistory = __clStats.eqCurve;
               const maxId = closedTrades.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0);
               nextOrderId = Math.max(Number(p.nextOrderId) || 1, maxId + 1);
               persistJournalNow(false);
@@ -474,6 +467,55 @@ const INITIAL_BALANCE = 10000;
       if (/\bcpi\b|consumer price|inflasi/.test(t)) return 'CPI';
       if (/federal funds|fed funds|fomc|interest rate|suku bunga|fed rate|monetary policy/.test(t)) return 'SUKU BUNGA';
       return 'MAKRO';
+    }
+
+    function __recomputeClosedStatsSim(initBal, trades, fallbackBal) {
+      const list = Array.isArray(trades)
+        ? trades.filter((t) => t && typeof t === 'object' && !Array.isArray(t))
+        : [];
+      if (!list.length) {
+        const fb = Number.isFinite(Number(fallbackBal)) ? Number(fallbackBal) : initBal;
+        return { balance: fb, peak: Math.max(initBal, fb), maxDd: 0, eqCurve: [fb] };
+      }
+      const toMs = (tr) => {
+        const raw = tr.closeTime ?? tr.closedAt ?? tr.exitTime ?? tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp;
+        if (typeof raw === 'number' && Number.isFinite(raw)) return raw < 1e12 ? raw * 1000 : raw;
+        if (typeof raw === 'string') {
+          const parsed = Date.parse(raw);
+          if (Number.isFinite(parsed)) return parsed;
+        }
+        return null;
+      };
+      const ordered = list.slice();
+      if (ordered.length > 1) {
+        const t0 = toMs(ordered[0]);
+        const tLast = toMs(ordered[ordered.length - 1]);
+        if (t0 !== null && tLast !== null && t0 !== tLast) {
+          ordered.sort((a, b) => {
+            const ta = toMs(a);
+            const tb = toMs(b);
+            if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+            return 0;
+          });
+        } else {
+          ordered.reverse();
+        }
+      }
+      let run = initBal;
+      let peak = initBal;
+      let maxDd = 0;
+      const eqCurve = [initBal];
+      for (let i = 0; i < ordered.length; i++) {
+        const pnl = Number(ordered[i].pnl ?? ordered[i].profit ?? 0) || 0;
+        run = Number((run + pnl).toFixed(2));
+        if (run > peak) peak = run;
+        if (peak > 0) {
+          const dd = ((peak - run) / peak) * 100;
+          if (dd > maxDd) maxDd = dd;
+        }
+        eqCurve.push(run);
+      }
+      return { balance: run, peak, maxDd, eqCurve };
     }
 
     function __normalizeEqNumsSim(arr, initBal, fallbackBal) {
@@ -1733,12 +1775,13 @@ const INITIAL_BALANCE = 10000;
       }
 
       const equity = Number((balance + floatingUsd).toFixed(2));
+      const __canMarkOpen = openPositions.every((p) => !p.entryTime || (currentCandle && currentCandle.time >= p.entryTime - 14400));
       if (closedTrades.length === 0 && openPositions.length === 0) {
         peakEquity = Math.max(INITIAL_BALANCE, balance);
         maxDrawdownPct = 0;
-      } else {
+      } else if (!window.__IS_APPLYING_SESSION__ && (openPositions.length === 0 || __canMarkOpen)) {
         if (equity > peakEquity) peakEquity = equity;
-        const ddPct = peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0;
+        const ddPct = peakEquity > 0 ? Math.min(100, Math.max(0, ((peakEquity - equity) / peakEquity) * 100)) : 0;
         if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
       }
       window.__SIM_LIVE_METRICS__ = {
@@ -1811,6 +1854,7 @@ const INITIAL_BALANCE = 10000;
     }
 
     function drawEquityCurve() {
+      if (window.__MYFXBOOK_OWNS_CANVAS__) return;
       const canvas = document.getElementById('equityCanvas');
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       const cssW = canvas.clientWidth || 340;
@@ -1825,11 +1869,6 @@ const INITIAL_BALANCE = 10000;
       ctx.scale(dpr, dpr);
       ctx.fillStyle = '#0b1120';
       ctx.fillRect(0, 0, cssW, cssH);
-
-      if (window.__MYFXBOOK_OWNS_CANVAS__) {
-        ctx.restore();
-        return;
-      }
       const eqNums = __normalizeEqNumsSim(equityHistory, INITIAL_BALANCE, balance);
       if (openPositions.length > 0 && window.__SIM_LIVE_METRICS__ && Number.isFinite(window.__SIM_LIVE_METRICS__.equity)) {
         eqNums.push(window.__SIM_LIVE_METRICS__.equity);
@@ -2240,10 +2279,19 @@ window.__XAU_SIM_BRIDGE__ = {
         equityHistory.length = 0;
         __eqCurve.forEach((v) => equityHistory.push(v));
       }
-      if (typeof peakEquity !== 'undefined') {
-        let __maxEq = initBal;
-        for (let __i = 0; __i < __eqCurve.length; __i++) { if (__eqCurve[__i] > __maxEq) __maxEq = __eqCurve[__i]; }
-        peakEquity = __maxEq;
+      let __maxEq = targetTrades.length === 0 ? Math.max(initBal, exactBal) : initBal;
+      let __rebuiltMaxDd = 0;
+      for (let __i = 0; __i < __eqCurve.length; __i++) {
+        const __v = __eqCurve[__i];
+        if (__v > __maxEq) __maxEq = __v;
+        if (__maxEq > 0) {
+          const __dd = ((__maxEq - __v) / __maxEq) * 100;
+          if (__dd > __rebuiltMaxDd) __rebuiltMaxDd = __dd;
+        }
+      }
+      if (typeof peakEquity !== 'undefined') peakEquity = __maxEq;
+      if (typeof maxDrawdownPct !== 'undefined') {
+        maxDrawdownPct = targetTrades.length === 0 ? 0 : Math.min(100, __rebuiltMaxDd);
       }
       if (typeof stateHistoryStack !== 'undefined' && Array.isArray(stateHistoryStack)) { stateHistoryStack.length = 0; }
 

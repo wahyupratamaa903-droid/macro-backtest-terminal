@@ -316,7 +316,14 @@
       let effectiveMaxDdPct = maxDdPct;
       if (totalCount === 0 && !hasOpenLive) {
         effectiveMaxDdPct = 0;
-      } else if (liveM && Number.isFinite(liveM.maxDrawdownPct) && liveM.maxDrawdownPct > effectiveMaxDdPct) {
+      } else if (
+        liveM &&
+        liveM.closedCount === totalCount &&
+        Number.isFinite(liveM.maxDrawdownPct) &&
+        liveM.maxDrawdownPct >= 0 &&
+        liveM.maxDrawdownPct <= 100 &&
+        liveM.maxDrawdownPct > effectiveMaxDdPct
+      ) {
         effectiveMaxDdPct = liveM.maxDrawdownPct;
       }
 
