@@ -2278,7 +2278,7 @@ const INITIAL_BALANCE = 10000;
       const total = closedTrades.length;
       const wins = closedTrades.filter((t) => t.pnl > 0);
       const losses = closedTrades.filter((t) => t.pnl < 0);
-      const winRate = total ? (wins.length / total) * 100 : 0;
+      const winRate = (wins.length + losses.length) ? (wins.length / (wins.length + losses.length)) * 100 : 0;
       const netPips = closedTrades.reduce((acc, t) => acc + t.pips, 0);
       const grossProfit = wins.reduce((acc, t) => acc + t.pnl, 0);
       const grossLoss = Math.abs(losses.reduce((acc, t) => acc + t.pnl, 0));
@@ -2950,7 +2950,7 @@ window.__XAU_SIM_BRIDGE__ = {
       pnl = pips * lot * 10;
     }
 
-    let bars = Number(tr.bars ?? tr.holdBars ?? tr.durationBars ?? tr.duration);
+    let bars = Number(tr.bars ?? tr.barsHeld ?? tr.holdBars ?? tr.durationBars ?? tr.duration);
     if (!Number.isFinite(bars) || bars <= 0) {
       if (entrySec && exitSec && exitSec > entrySec) {
         bars = Math.max(1, Math.round((exitSec - entrySec) / 14400));

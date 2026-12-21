@@ -304,7 +304,7 @@
       const avgBars = totalCount > 0 ? (totalBars / totalCount) : 0;
 
       // Update 6 kartu utama Myfxbook
-      const wrEl = document.getElementById('statWR');
+      const wrEl = document.getElementById('statWinRate') || document.getElementById('statWR');
       const pipsEl = document.getElementById('statPips');
       const pfEl = document.getElementById('statPF');
       const tradesEl = document.getElementById('statTrades');

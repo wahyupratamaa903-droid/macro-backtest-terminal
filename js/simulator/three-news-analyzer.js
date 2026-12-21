@@ -176,7 +176,7 @@
         `<td style="font-family:'JetBrains Mono',monospace;">${exitPx}</td>`,
         `<td style="color:#cbd5e1;font-size:11px;white-space:nowrap;">${escHtml(note)}</td>`,
         `<td style="color:${pnlColor};font-family:'JetBrains Mono',monospace;">${pips >= 0 ? '+' : ''}${Number.isInteger(pips) ? pips.toFixed(0) : pips.toFixed(1)}</td>`,
-          `$1${pnl >= 0 ? '+$' : '-$'}${Math.abs(pnl).toFixed(2)}</td>`
+          `<td style="color:${pnlColor};font-weight:800;font-family:'JetBrains Mono',monospace;">${pnl >= 0 ? '+$' : '-$'}${Math.abs(pnl).toFixed(2)}</td>`
       ];
       return `<tr>${cells.slice(0, colCount).join('')}</tr>`;
     }).join('');
