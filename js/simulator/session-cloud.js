@@ -150,7 +150,8 @@
     const losses = trades.filter((t) => Number(t.pnl ?? t.profit ?? 0) < 0);
     const grossWin = wins.reduce((s, t) => s + Number(t.pnl ?? t.profit ?? 0), 0);
     const grossLoss = Math.abs(losses.reduce((s, t) => s + Number(t.pnl ?? t.profit ?? 0), 0));
-    const winRate = trades.length ? (wins.length / trades.length) * 100 : 0;
+    const decided = wins.length + losses.length;
+      const winRate = decided ? (wins.length / decided) * 100 : 0;
     const profitFactor = grossLoss > 0 ? (grossWin / grossLoss) : (grossWin > 0 ? 99.9 : 0);
 
     let peak = initBal;
@@ -504,7 +505,7 @@
     const pnlColor = metrics.netPnl >= 0 ? '#34d399' : '#f87171';
     document.getElementById('shareReportGrid').innerHTML = `
       <div class="share-stat-cell"><span>SALDO AKHIR</span><strong>$${Number(ses.balance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
-      <div class="share-stat-cell"><span>NET PROFIT / LOSS</span><strong style="color:${pnlColor};">${metrics.netPnl >= 0 ? '+' : ''}$${metrics.netPnl.toFixed(2)} (${metrics.netPct}%)</strong></div>
+      <div class="share-stat-cell"><span>NET PROFIT / LOSS</span><strong style="color:${pnlColor};">${metrics.netPnl >= 0 ? '+$' : '-$'}${Math.abs(metrics.netPnl).toFixed(2)} (${metrics.netPct}%)</strong></div>
       <div class="share-stat-cell"><span>WIN RATE (${metrics.totalTrades} TRADE)</span><strong>${metrics.winRate}%</strong></div>
       <div class="share-stat-cell"><span>PROFIT FACTOR / MAX DD</span><strong>${metrics.profitFactor} / ${metrics.maxDd}%</strong></div>
     `;

@@ -23,7 +23,7 @@
   }
 
   function formatShortDate(tr) {
-    const sec = parseEpochSec(tr.exitTime ?? tr.closeTime ?? tr.entryTime ?? tr.openTime ?? tr.time);
+    const sec = parseEpochSec(tr.entryTime ?? tr.openTime ?? tr.time ?? tr.exitTime ?? tr.closeTime);
     if (!sec) return '-';
     const d = new Date((sec + 7 * 3600) * 1000);
     const mon = MONTHS_EN[d.getUTCMonth()] || 'Jan';
@@ -207,8 +207,9 @@
 
       let maxWinStreak = 0, curWinStreak = 0;
       let maxLossStreak = 0, curLossStreak = 0;
-      let longTotal = 0, longWon = 0;
-      let shortTotal = 0, shortWon = 0;
+      let losses = 0, beCount = 0;
+        let longTotal = 0, longWon = 0, longLost = 0;
+        let shortTotal = 0, shortWon = 0, shortLost = 0;
       let trackedCount = 0;
       let hit2RNoRetestCount = 0;
       let retestAfter1RCount = 0;
@@ -223,7 +224,8 @@
         const pnl = Number.isFinite(Number(tr.pnl ?? tr.profit)) ? Number(tr.pnl ?? tr.profit) : 0;
         const pips = Number.isFinite(Number(tr.pips)) ? Number(tr.pips) : 0;
         const rawBars = Number(tr.bars ?? tr.barsHeld ?? tr.durationBars);
-        const bars = (Number.isFinite(rawBars) && rawBars > 0) ? rawBars : 1;
+        const hasValidBars = Number.isFinite(rawBars) && rawBars > 0;
+        const bars = hasValidBars ? rawBars : 1;
         const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? 'BUY').toUpperCase();
         const isSell = dirRaw.includes('SELL');
 
@@ -246,18 +248,25 @@
           if (curWinStreak > maxWinStreak) maxWinStreak = curWinStreak;
           curLossStreak = 0;
         } else if (pnl < 0) {
+          losses++;
           grossLoss += Math.abs(pnl);
           curLossStreak++;
           if (curLossStreak > maxLossStreak) maxLossStreak = curLossStreak;
           curWinStreak = 0;
+        } else {
+          beCount++;
+          curWinStreak = 0;
+          curLossStreak = 0;
         }
 
         if (isSell) {
           shortTotal++;
           if (pnl > 0) shortWon++;
+          else if (pnl < 0) shortLost++;
         } else {
           longTotal++;
           if (pnl > 0) longWon++;
+          else if (pnl < 0) longLost++;
         }
 
         if (tr.pathTracked === true) {
@@ -278,7 +287,9 @@
         if (exitSec && exitSec > maxSec) maxSec = exitSec;
         else if (entrySec && entrySec > maxSec) maxSec = entrySec;
 
-        if (entrySec && exitSec && exitSec > entrySec) {
+        if (hasValidBars) {
+          totalHoldSec += bars * 4 * 3600;
+        } else if (entrySec && exitSec && exitSec > entrySec) {
           totalHoldSec += (exitSec - entrySec);
         } else {
           totalHoldSec += bars * 4 * 3600;
@@ -286,7 +297,9 @@
       }
 
       const totalCount = trades.length;
-      const winRate = totalCount > 0 ? (wins / totalCount) * 100 : 0;
+      const decided = wins + losses;
+        const winRate = decided > 0 ? (wins / decided) * 100 : 0;
+        const allTradesWr = totalCount > 0 ? (wins / totalCount) * 100 : 0;
       const pf = grossLoss > 0 ? (grossProfit / grossLoss) : (grossProfit > 0 ? 99.99 : 0);
       const avgBars = totalCount > 0 ? (totalBars / totalCount) : 0;
 
@@ -297,7 +310,10 @@
       const tradesEl = document.getElementById('statTrades');
       const holdEl = document.getElementById('statHold');
 
-      if (wrEl) wrEl.textContent = `${winRate.toFixed(1)}%`;
+      if (wrEl) {
+          wrEl.textContent = `${winRate.toFixed(1)}%`;
+          wrEl.title = `${wins}W / ${losses}L / ${beCount}BE (${allTradesWr.toFixed(1)}% incl. BE)`;
+        }
       if (pipsEl) {
         pipsEl.textContent = `${netPips >= 0 ? '+' : ''}${netPips.toFixed(1)}`;
         pipsEl.style.color = netPips >= 0 ? '#34d399' : '#f87171';
@@ -366,8 +382,10 @@
       const fmtPct = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
       const pctColor = (v) => (v > 0 ? '#34d399' : (v < 0 ? '#f87171' : '#cbd5e1'));
 
-      const longPct = longTotal > 0 ? ((longWon / longTotal) * 100).toFixed(1) : '0.0';
-      const shortPct = shortTotal > 0 ? ((shortWon / shortTotal) * 100).toFixed(1) : '0.0';
+      const longDecided = longWon + longLost;
+        const shortDecided = shortWon + shortLost;
+        const longPct = longDecided > 0 ? ((longWon / longDecided) * 100).toFixed(1) : '0.0';
+        const shortPct = shortDecided > 0 ? ((shortWon / shortDecided) * 100).toFixed(1) : '0.0';
       const avgHoldText = totalCount > 0 ? formatHoldDuration(totalHoldSec / totalCount) : '-';
 
       const bestDollarVal = bestDollarTr ? (Number(bestDollarTr.pnl ?? bestDollarTr.profit ?? 0) || 0) : 0;
@@ -449,11 +467,11 @@
           </div>
           <div class="mfb-stat-item">
             <small>Posisi Long Menang</small>
-            <strong style="color:#34d399;">${longWon}/${longTotal} (${longPct}%)</strong>
+            <strong style="color:#34d399;">${longWon}/${longDecided} (${longPct}%)</strong>
           </div>
           <div class="mfb-stat-item">
             <small>Short Menang</small>
-            <strong style="color:#38bdf8;">${shortWon}/${shortTotal} (${shortPct}%)</strong>
+            <strong style="color:#38bdf8;">${shortWon}/${shortDecided} (${shortPct}%)</strong>
           </div>
           <div class="mfb-stat-item">
             <small>Trade Terbaik ($)</small>

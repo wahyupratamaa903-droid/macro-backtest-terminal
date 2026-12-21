@@ -585,7 +585,10 @@ const INITIAL_BALANCE = 10000;
         const totalTrades = closedTrades.length;
         if (!totalTrades) return;
         const wins = closedTrades.filter((t) => t.pnl > 0).length;
-        const winRate = Number(((wins / totalTrades) * 100).toFixed(2));
+        const winRate = (() => {
+          const d = closedTrades.filter((t) => { const v = Number(t.pnl ?? t.profit ?? 0); return v > 0 || v < 0; }).length;
+          return d ? Number(((wins / d) * 100).toFixed(2)) : 0;
+        })();
         const netPips = Number(closedTrades.reduce((a, t) => a + t.pips, 0).toFixed(1));
 
         await fetch('/api/db-journal', {
@@ -2372,7 +2375,10 @@ const INITIAL_BALANCE = 10000;
       try {
         const totalTrades = closedTrades.length;
         const wins = closedTrades.filter((t) => t.pnl > 0).length;
-        const winRate = totalTrades ? Number(((wins / totalTrades) * 100).toFixed(2)) : 0;
+        const winRate = (() => {
+          const d = closedTrades.filter((t) => { const v = Number(t.pnl ?? t.profit ?? 0); return v > 0 || v < 0; }).length;
+          return d ? Number(((wins / d) * 100).toFixed(2)) : 0;
+        })();
         const netPips = Number(closedTrades.reduce((a, t) => a + t.pips, 0).toFixed(1));
         const period = `${appliedStartIso} s/d ${appliedEndIso}`;
 

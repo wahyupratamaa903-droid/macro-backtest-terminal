@@ -156,8 +156,12 @@
       const lot = Number(tr.lot ?? tr.lots ?? tr.volume ?? 0.1).toFixed(2).replace(/\.00$/, '.0');
       const normTr = (typeof window.__NORMALIZE_XAU_TRADE__ === 'function') ? (window.__NORMALIZE_XAU_TRADE__(tr, idx) || tr) : tr;
       const timeStr = (normTr.entryTime && normTr.entryTime !== '-') ? normTr.entryTime : formatTradeTimeWib(normTr);
-      const entryPx = Number(tr.entryPrice ?? tr.entry ?? tr.openPrice ?? 0).toFixed(2);
-      const exitPx = Number(tr.exitPrice ?? tr.exit ?? tr.closePrice ?? 0).toFixed(2);
+      const rawEntryPx = Number(tr.entryPrice ?? tr.entry ?? tr.openPrice ?? 0);
+        const rawExitPx = Number(tr.exitPrice ?? tr.exit ?? tr.closePrice ?? 0);
+        const __instTag = String(tr.instrument || tr.pair || (rawEntryPx > 0 && rawEntryPx < 50 ? 'EURUSD' : 'XAUUSD')).toUpperCase();
+        const __pxDec = Number.isFinite(Number(tr.decimals)) ? Number(tr.decimals) : (__instTag.includes('EURUSD') ? 5 : 2);
+        const entryPx = Number.isFinite(rawEntryPx) ? rawEntryPx.toFixed(__pxDec) : '-';
+        const exitPx = Number.isFinite(rawExitPx) ? rawExitPx.toFixed(__pxDec) : '-';
       const pips = Number(tr.pips ?? 0);
       const pnl = Number(tr.pnl ?? tr.profit ?? 0);
       const pnlColor = pnl >= 0 ? '#22c55e' : '#ef4444';
@@ -171,8 +175,8 @@
         `<td style="font-family:'JetBrains Mono',monospace;">${entryPx}</td>`,
         `<td style="font-family:'JetBrains Mono',monospace;">${exitPx}</td>`,
         `<td style="color:#cbd5e1;font-size:11px;white-space:nowrap;">${escHtml(note)}</td>`,
-        `<td style="color:${pnlColor};font-family:'JetBrains Mono',monospace;">${pips >= 0 ? '+' : ''}${pips.toFixed(0)}</td>`,
-        `<td style="color:${pnlColor};font-weight:800;font-family:'JetBrains Mono',monospace;">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>`
+        `<td style="color:${pnlColor};font-family:'JetBrains Mono',monospace;">${pips >= 0 ? '+' : ''}${Number.isInteger(pips) ? pips.toFixed(0) : pips.toFixed(1)}</td>`,
+          `$1${pnl >= 0 ? '+$' : '-$'}${Math.abs(pnl).toFixed(2)}</td>`
       ];
       return `<tr>${cells.slice(0, colCount).join('')}</tr>`;
     }).join('');
@@ -438,9 +442,9 @@
       coreEvents.sort((a, b) => a.sec - b.sec);
 
       const stats = {
-        NFP: { key: 'NFP', label: '1. NFP (Non-Farm Payrolls)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
-        CPI: { key: 'CPI', label: '2. CPI (Inflasi y/y & m/m)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
-        FOMC: { key: 'FOMC', label: '3. Suku Bunga (FOMC / Fed)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyTotal: 0, sellWins: 0, sellTotal: 0, alignedWins: 0, alignedTotal: 0, counterWins: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 }
+        NFP: { key: 'NFP', label: '1. NFP (Non-Farm Payrolls)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyLosses: 0, buyTotal: 0, sellWins: 0, sellLosses: 0, sellTotal: 0, alignedWins: 0, alignedLosses: 0, alignedTotal: 0, counterWins: 0, counterLosses: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
+          CPI: { key: 'CPI', label: '2. CPI (Inflasi y/y & m/m)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyLosses: 0, buyTotal: 0, sellWins: 0, sellLosses: 0, sellTotal: 0, alignedWins: 0, alignedLosses: 0, alignedTotal: 0, counterWins: 0, counterLosses: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 },
+          FOMC: { key: 'FOMC', label: '3. Suku Bunga (FOMC / Fed)', total: 0, wins: 0, losses: 0, beCount: 0, grossProfit: 0, grossLoss: 0, netPnl: 0, netPips: 0, buyWins: 0, buyLosses: 0, buyTotal: 0, sellWins: 0, sellLosses: 0, sellTotal: 0, alignedWins: 0, alignedLosses: 0, alignedTotal: 0, counterWins: 0, counterLosses: 0, counterTotal: 0, maxLossStreak: 0, curLossStreak: 0 }
       };
 
       let nonCoreCount = 0;
@@ -489,17 +493,21 @@
           if (dir === 'BUY') {
             ns.buyTotal++;
             if (isWin) ns.buyWins++;
+            else if (isLoss) ns.buyLosses++;
           } else {
             ns.sellTotal++;
             if (isWin) ns.sellWins++;
+            else if (isLoss) ns.sellLosses++;
           }
           if (matchedEv && matchedEv.usdBias) {
             if (dir === matchedEv.usdBias) {
               ns.alignedTotal++;
               if (isWin) ns.alignedWins++;
+              else if (isLoss) ns.alignedLosses++;
             } else {
               ns.counterTotal++;
               if (isWin) ns.counterWins++;
+              else if (isLoss) ns.counterLosses++;
             }
           }
           if (isWin) {
@@ -522,10 +530,13 @@
 
       const list = ['NFP', 'CPI', 'FOMC'].map((k) => {
         const s = stats[k];
-        const winRate = s.total > 0 ? (s.wins / s.total) * 100 : 0;
-        const lossRate = s.total > 0 ? (s.losses / s.total) * 100 : 0;
+        const decided = s.wins + s.losses;
+        const winRate = decided > 0 ? (s.wins / decided) * 100 : 0;
+        const lossRate = decided > 0 ? (s.losses / decided) * 100 : 0;
+        const winBarPct = s.total > 0 ? (s.wins / s.total) * 100 : 0;
+        const lossBarPct = s.total > 0 ? (s.losses / s.total) * 100 : 0;
         const pf = s.grossLoss > 0 ? (s.grossProfit / s.grossLoss) : (s.grossProfit > 0 ? 99.9 : 0);
-        return { ...s, winRate, lossRate, pf };
+        return { ...s, decided, winRate, lossRate, winBarPct, lossBarPct, pf };
       });
 
       const active = list.filter((n) => n.total > 0);
@@ -639,12 +650,12 @@
         <div class="fn-verdict-card" style="border-color:rgba(34,197,94,0.35);">
           <small>🏆 PALING SERING UNTUNG</small>
           <strong style="color:#34d399;">${best ? `${best.key} (${best.winRate.toFixed(0)}% WR)` : 'Belum Ada Data'}</strong>
-          <span>${best ? `${best.wins}x Untung / ${best.losses}x Rugi (${best.netPnl >= 0 ? '+' : ''}$${best.netPnl.toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
+          <span>${best ? `${best.wins}x Untung / ${best.losses}x Rugi (${best.netPnl >= 0 ? '+$' : '-$'}${Math.abs(best.netPnl).toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
         </div>
         <div class="fn-verdict-card" style="border-color:rgba(239,68,68,0.35);">
           <small>💀 PALING SERING RUGI</small>
           <strong style="color:#f87171;">${worst ? `${worst.key} (${worst.lossRate.toFixed(0)}% Loss)` : 'Belum Ada Data'}</strong>
-          <span>${worst ? `${worst.losses}x Rugi / ${worst.wins}x Untung (${worst.netPnl >= 0 ? '+' : ''}$${worst.netPnl.toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
+          <span>${worst ? `${worst.losses}x Rugi / ${worst.wins}x Untung (${worst.netPnl >= 0 ? '+$' : '-$'}${Math.abs(worst.netPnl).toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
         </div>
       </div>
     `;
@@ -656,10 +667,14 @@
       const netColor = n.netPnl > 0 ? '#34d399' : (n.netPnl < 0 ? '#f87171' : '#94a3b8');
       const badgeBg = n.netPnl > 0 ? 'rgba(34,197,94,0.18)' : (n.netPnl < 0 ? 'rgba(239,68,68,0.18)' : 'rgba(148,163,184,0.15)');
 
-      const buyWr = n.buyTotal > 0 ? `${((n.buyWins / n.buyTotal) * 100).toFixed(0)}% (${n.buyWins}/${n.buyTotal})` : '-';
-      const sellWr = n.sellTotal > 0 ? `${((n.sellWins / n.sellTotal) * 100).toFixed(0)}% (${n.sellWins}/${n.sellTotal})` : '-';
+      const buyDec = n.buyWins + (n.buyLosses || 0);
+      const sellDec = n.sellWins + (n.sellLosses || 0);
+      const alignedDec = n.alignedWins + (n.alignedLosses || 0);
+      const counterDec = n.counterWins + (n.counterLosses || 0);
+      const buyWr = buyDec > 0 ? `${((n.buyWins / buyDec) * 100).toFixed(0)}% (${n.buyWins}/${buyDec})` : (n.buyTotal > 0 ? 'BE' : '-');
+      const sellWr = sellDec > 0 ? `${((n.sellWins / sellDec) * 100).toFixed(0)}% (${n.sellWins}/${sellDec})` : (n.sellTotal > 0 ? 'BE' : '-');
       const macroAlignTxt = (n.alignedTotal + n.counterTotal) > 0
-        ? `Searah Makro: ${n.alignedTotal ? ((n.alignedWins / n.alignedTotal) * 100).toFixed(0) + '%' : '-'} | Melawan: ${n.counterTotal ? ((n.counterWins / n.counterTotal) * 100).toFixed(0) + '%' : '-'}`
+        ? `Searah Makro: ${alignedDec ? ((n.alignedWins / alignedDec) * 100).toFixed(0) + '%' : (n.alignedTotal ? 'BE' : '-')} | Melawan: ${counterDec ? ((n.counterWins / counterDec) * 100).toFixed(0) + '%' : (n.counterTotal ? 'BE' : '-')}`
         : `Max Loss Beruntun: ${n.maxLossStreak}x`;
 
       return `
@@ -667,12 +682,12 @@
           <div class="fn-news-header">
             <span class="fn-news-title">${n.label} <span style="color:#94a3b8;font-weight:500;">(${n.total}x)</span></span>
             <span class="fn-news-badge" style="background:${badgeBg};color:${netColor};">
-              ${n.netPnl >= 0 ? '+' : ''}$${n.netPnl.toFixed(2)}
+              ${n.netPnl >= 0 ? '+$' : '-$'}${Math.abs(n.netPnl).toFixed(2)}
             </span>
           </div>
           <div class="fn-dual-bar">
-            <div class="fn-bar-win" style="width:${winPct}%;"></div>
-            <div class="fn-bar-loss" style="width:${lossPct}%;"></div>
+            <div class="fn-bar-win" style="width:${hasData ? (n.winBarPct ?? winPct) : 0}%;"></div>
+              <div class="fn-bar-loss" style="width:${hasData ? (n.lossBarPct ?? lossPct) : 0}%;"></div>
           </div>
           <div class="fn-news-stats" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;">
             <div style="white-space:nowrap;"><span style="color:#34d399;">UNTUNG:</span> ${n.wins}x (${winPct.toFixed(0)}%)</div>
@@ -680,7 +695,7 @@
             ${n.beCount > 0 ? `<div style="white-space:nowrap;"><span style="color:#fbbf24;">BE:</span> ${n.beCount}x</div>` : ''}
             <div style="white-space:nowrap;">PF: <strong>${n.pf.toFixed(2)}</strong></div>
           </div>
-          <div class="fn-news-sub">
+          <div class="fn-news-sub" style="display:flex;flex-direction:column;gap:2px;">
             <span>BUY WR: <strong>${buyWr}</strong> | SELL WR: <strong>${sellWr}</strong></span>
             <span>${macroAlignTxt}</span>
           </div>
