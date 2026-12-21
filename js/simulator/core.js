@@ -219,7 +219,7 @@ const INITIAL_BALANCE = 10000;
             minMove: Number((1 / Math.pow(10, cfg.decimals)).toFixed(cfg.decimals))
           }
         });
-        chart.priceScale('right').applyOptions({ autoScale: true });
+        chart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: { top: 0.24, bottom: 0.14 } });
       } catch (_) {}
 
       const slEl = document.getElementById('slPipsInput');
@@ -245,6 +245,8 @@ const INITIAL_BALANCE = 10000;
         rrChips[1].textContent = `1:3 (${cfg.defaultSl}/${cfg.altTp})`;
         if (resetInputs) rrChips[1].classList.remove('active');
       }
+      const __nl = document.getElementById('chartNewsLabelLayer');
+      if (__nl) __nl.innerHTML = '';
       const badge = document.getElementById('dataSourceBadge');
       if (badge && !isLiveMode) badge.textContent = `DUKASCOPY ${cfg.label} H4`;
     }
@@ -1899,6 +1901,131 @@ const INITIAL_BALANCE = 10000;
       if (e.target.id === 'tvNewsCardModal') e.target.classList.remove('open');
     };
 
+    let latestNewsLabels = [];
+    let __newsLabelResizeBound = false;
+
+    function formatWibH4Range(sec) {
+      const startStr = formatWib(sec);
+      const endStr = formatWib(sec + 14400);
+      const sm = startStr.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s+WIB$/);
+      const em = endStr.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s+WIB$/);
+      if (!sm || !em) return startStr;
+      if (sm[1] === em[1]) return `${sm[1]} ${sm[2]}–${em[2]} WIB`;
+      const [, eM, eD] = em[1].split('-');
+      return `${sm[1]} ${sm[2]}–${eM}-${eD} ${em[2]} WIB`;
+    }
+
+    function escapeNewsLabelHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getNewsLabelHostAndPane() {
+      const flagLayer = document.getElementById('chartFlagLayer');
+      const paneEl = (typeof chart.chartElement === 'function' && chart.chartElement())
+        || document.getElementById('chart')
+        || document.getElementById('replayChart')
+        || (flagLayer && flagLayer.parentElement);
+      if (!paneEl) return null;
+      let host = (flagLayer && flagLayer.parentElement) || paneEl.parentElement || paneEl;
+      if (!host.contains(paneEl)) host = paneEl.parentElement || paneEl;
+      return { host, paneEl };
+    }
+
+    function getOrCreateNewsLabelLayer() {
+      const pair = getNewsLabelHostAndPane();
+      if (!pair) return null;
+      const { host, paneEl } = pair;
+      if (getComputedStyle(host).position === 'static') {
+        host.style.position = 'relative';
+      }
+      let overlay = document.getElementById('chartNewsLabelLayer');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'chartNewsLabelLayer';
+        overlay.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;z-index:3;';
+        host.appendChild(overlay);
+      } else if (overlay.parentElement !== host) {
+        host.appendChild(overlay);
+      }
+      const paneRect = paneEl.getBoundingClientRect();
+      const hostRect = host.getBoundingClientRect();
+      if (paneRect.width > 0 && paneRect.height > 0) {
+        overlay.style.left = `${Math.round(paneRect.left - hostRect.left - host.clientLeft)}px`;
+        overlay.style.top = `${Math.round(paneRect.top - hostRect.top - host.clientTop)}px`;
+        overlay.style.width = `${Math.round(paneRect.width)}px`;
+        overlay.style.height = `${Math.round(paneRect.height)}px`;
+      }
+      if (!__newsLabelResizeBound) {
+        __newsLabelResizeBound = true;
+        window.addEventListener('resize', () => {
+          renderChartNewsLabels();
+        });
+      }
+      return overlay;
+    }
+
+    function renderChartNewsLabels() {
+      const overlay = getOrCreateNewsLabelLayer();
+      if (!overlay) return;
+      if (!allCandles.length || !latestNewsLabels.length) {
+        overlay.innerHTML = '';
+        return;
+      }
+      const rightScaleW = (chart.priceScale && typeof chart.priceScale('right').width === 'function')
+        ? (chart.priceScale('right').width() || 66)
+        : 66;
+      const plotW = Math.max(80, overlay.clientWidth - rightScaleW);
+      const plotH = Math.max(80, overlay.clientHeight - 28);
+      const pillH = 16;
+
+      const items = [];
+      for (const m of latestNewsLabels) {
+        const x = chart.timeScale().timeToCoordinate(m.time);
+        const yHigh = candleSeries.priceToCoordinate(m.high);
+        if (x == null || yHigh == null || x < 4 || x > plotW - 4) continue;
+        items.push({ x, yHigh, time: m.time, text: m.text });
+      }
+      items.sort((a, b) => (a.x - b.x) || (a.time - b.time));
+
+      const placed = [];
+      let stemsHtml = '';
+      let pillsHtml = '';
+
+      for (const item of items) {
+        const estW = Math.min(plotW - 8, Math.max(46, Math.round(item.text.length * 6.2 + 12)));
+        const left = Math.min(Math.max(2, Math.round(item.x - estW / 2)), Math.max(2, plotW - estW - 2));
+        const right = left + estW;
+        let top = Math.min(plotH - pillH - 4, Math.max(2, Math.round(item.yHigh - 22 - pillH)));
+
+        let guard = 0;
+        while (guard++ < 12) {
+          const hit = placed.find((r) => !(right + 3 <= r.left || left >= r.right + 3) && !(top + pillH + 3 <= r.top || top >= r.bottom + 3));
+          if (!hit) break;
+          const nextTop = hit.top - pillH - 4;
+          if (nextTop < 2) {
+            top = 2;
+            break;
+          }
+          top = nextTop;
+        }
+        const bottom = top + pillH;
+        placed.push({ left, right, top, bottom });
+
+        const arrowTopY = Math.round(item.yHigh - 17);
+        if (arrowTopY - bottom > 4 && item.x >= left + 3 && item.x <= right - 3) {
+          stemsHtml += `<div style="position:absolute;left:${Math.round(item.x)}px;top:${bottom}px;width:1px;height:${arrowTopY - bottom}px;background:rgba(245,158,11,0.55);z-index:1;"></div>`;
+        }
+
+        pillsHtml += `<div style="position:absolute;left:${left}px;top:${top}px;height:${pillH}px;line-height:${pillH - 2}px;padding:0 5px;border-radius:4px;background:rgba(15,23,42,0.94);border:1px solid rgba(245,158,11,0.7);color:#fbbf24;font-family:system-ui,-apple-system,sans-serif;font-size:9.5px;font-weight:700;white-space:nowrap;z-index:2;box-sizing:border-box;">${escapeNewsLabelHtml(item.text)}</div>`;
+      }
+
+      overlay.innerHTML = stemsHtml + pillsHtml;
+    }
+
     function renderBottomChartFlagPins() {
       const layer = document.getElementById('chartFlagLayer');
       if (!layer || !allCandles.length) return;
@@ -1969,8 +2096,9 @@ const INITIAL_BALANCE = 10000;
     }
 
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-      renderBottomChartFlagPins();
-    });
+        renderBottomChartFlagPins();
+        renderChartNewsLabels();
+      });
 
     function renderReplayState(fullSeriesReset = true) {
       if (!allCandles.length) return;
@@ -1982,16 +2110,21 @@ const INITIAL_BALANCE = 10000;
 
       const candleEndLimit = currentCandle.time + 14400;
       const revealedEvents = allEvents.filter((e) => e.time < candleEndLimit);
-      const markerByTime = new Map();
+      const newsLabelOverlay = getOrCreateNewsLabelLayer();
+        const useOverlayLabels = Boolean(newsLabelOverlay);
+        const markerByTime = new Map();
         for (const e of revealedEvents.slice(-40)) {
           const bIdx = findCandleIndexForEvent(visible, e.time);
-          const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
-          const shortCat = e.category === 'SUKU BUNGA' ? 'RATE' : e.category;
-          const label = e.actual && e.actual !== '-' ? `${shortCat} (${e.actual})` : shortCat;
+          if (bIdx < 0) continue;
+          const bar = visible[bIdx];
+          const snapTime = bar.time;
+          const catName = String(e.category || 'NEWS').trim();
+          const label = e.actual && e.actual !== '-' ? `${catName} (${e.actual})` : catName;
           const cur = markerByTime.get(snapTime);
           if (!cur) {
             markerByTime.set(snapTime, {
               time: snapTime,
+              high: bar.high,
               barIdx: bIdx,
               color: '#f59e0b',
               labels: [label]
@@ -2000,32 +2133,30 @@ const INITIAL_BALANCE = 10000;
             cur.labels.push(label);
           }
         }
-        let prevPlaced = null;
+        latestNewsLabels = [];
+        for (const m of markerByTime.values()) {
+          for (const lbl of m.labels) {
+            latestNewsLabels.push({
+              time: m.time,
+              high: m.high,
+              barIdx: m.barIdx,
+              text: lbl
+            });
+          }
+        }
         const markers = Array.from(markerByTime.values())
           .sort((a, b) => a.time - b.time)
-          .map((m) => {
-            let position = 'aboveBar';
-            let shape = 'arrowDown';
-            const closeByBar = prevPlaced && m.barIdx >= 0 && prevPlaced.barIdx >= 0
-              ? (m.barIdx - prevPlaced.barIdx) <= 4
-              : (prevPlaced && Math.abs(m.time - prevPlaced.time) <= 14400 * 4);
-            if (closeByBar && prevPlaced.position === 'aboveBar') {
-              position = 'belowBar';
-              shape = 'arrowUp';
-            }
-            prevPlaced = { barIdx: m.barIdx, time: m.time, position };
-            return {
-              time: m.time,
-              position,
-              color: m.color,
-              shape,
-              text: m.labels.join(' | ')
-            };
-          });
+          .map((m) => ({
+            time: m.time,
+            position: 'aboveBar',
+            color: m.color,
+            shape: 'arrowDown',
+            text: useOverlayLabels ? '' : m.labels.join(' | ')
+          }));
         candleSeries.setMarkers(markers);
 
       if (!isLiveMode) {
-        document.getElementById('simClock').textContent = formatWib(currentCandle.time);
+        document.getElementById('simClock').textContent = formatWibH4Range(currentCandle.time);
         document.getElementById('dataSourceBadge').textContent = getMarketSessionWib(currentCandle.time);
         document.getElementById('simPrice').textContent = `${activeInstrument}: ${fmtPx(currentCandle.close)}`;
       }
@@ -2053,7 +2184,9 @@ const INITIAL_BALANCE = 10000;
         }
 
       updateHudAndPositions(currentCandle);
-      renderBottomChartFlagPins();
+        renderBottomChartFlagPins();
+        renderChartNewsLabels();
+        requestAnimationFrame(() => renderChartNewsLabels());
     }
 
     function updateHudAndPositions(currentCandle) {
