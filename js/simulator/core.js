@@ -1905,36 +1905,58 @@ const INITIAL_BALANCE = 10000;
       const visible = allCandles.slice(0, currentIndex + 1);
       if (!visible.length) { layer.innerHTML = ''; return; }
 
-      const maxTime = visible[visible.length - 1].time;
-      const revealed = allEvents.filter((e) => e.time <= maxTime);
-      if (!revealed.length) { layer.innerHTML = ''; return; }
+      const maxEndTime = visible[visible.length - 1].time + 14400;
+        const revealed = allEvents.filter((e) => e.time < maxEndTime);
+        if (!revealed.length) { layer.innerHTML = ''; return; }
 
-      // Kelompokkan berita ke candle H4 pemilik rentang waktu rilis [c.time, c.time + 14400)
-      const buckets = new Map();
-      for (const ev of revealed) {
-        let barIdx = findCandleIndexForEvent(visible, ev.time);
-        if (barIdx < 0) barIdx = visible.length - 1;
-        const barTime = visible[barIdx].time;
-        if (!buckets.has(barTime)) buckets.set(barTime, []);
-        buckets.get(barTime).push(ev);
-      }
+        // Kelompokkan berita ke candle H4 pemilik rentang waktu rilis [c.time, c.time + 14400)
+        const buckets = new Map();
+        for (const ev of revealed) {
+          let barIdx = findCandleIndexForEvent(visible, ev.time);
+          if (barIdx < 0) barIdx = visible.length - 1;
+          const barTime = visible[barIdx].time;
+          if (!buckets.has(barTime)) buckets.set(barTime, []);
+          buckets.get(barTime).push(ev);
+        }
 
-      const layerW = layer.clientWidth || 320;
-      const groupedList = [];
-      let html = '';
+        const layerW = layer.clientWidth || 320;
+        const pinEntries = [];
+        for (const [barTime, evs] of buckets.entries()) {
+          const x = chart.timeScale().timeToCoordinate(barTime);
+          if (x == null || x < 8 || x > layerW - 8) continue;
+          pinEntries.push({ barTime, x, evs });
+        }
+        pinEntries.sort((a, b) => a.x - b.x);
 
-      for (const [barTime, evs] of buckets.entries()) {
-        const x = chart.timeScale().timeToCoordinate(barTime);
-        if (x == null || x < 8 || x > layerW - 8) continue;
-        const gIdx = groupedList.length;
-        groupedList.push(evs);
-        html += `
-          <button type="button" class="tv-flag-pin" data-flag-grp="${gIdx}" style="left:${x.toFixed(1)}px;" title="${evs[0].title}">
-            <span class="tv-flag-circle">🇺🇸</span>
-            <span class="tv-flag-count">${evs.length}</span>
-          </button>
-        `;
-      }
+        const MIN_PIN_GAP = 34;
+        const clusters = [];
+        for (const entry of pinEntries) {
+          const last = clusters[clusters.length - 1];
+          if (last && entry.x - last.anchorX < MIN_PIN_GAP) {
+            last.evs.push(...entry.evs);
+            last.sumX += entry.x;
+            last.count += 1;
+            last.anchorX = last.sumX / last.count;
+          } else {
+            clusters.push({ evs: entry.evs.slice(), sumX: entry.x, count: 1, anchorX: entry.x });
+          }
+        }
+
+        const groupedList = [];
+        let html = '';
+
+        for (const cluster of clusters) {
+          cluster.evs.sort((a, b) => a.time - b.time);
+          const gIdx = groupedList.length;
+          groupedList.push(cluster.evs);
+          const titleEsc = cluster.evs.map((e) => e.title || e.category).join(' • ').replace(/"/g, '&quot;');
+          html += `
+            <button type="button" class="tv-flag-pin" data-flag-grp="${gIdx}" style="left:${cluster.anchorX.toFixed(1)}px;" title="${titleEsc}">
+              <span class="tv-flag-circle">🇺🇸</span>
+              <span class="tv-flag-count">${cluster.evs.length}</span>
+            </button>
+          `;
+        }
 
       layer.innerHTML = html;
       layer.querySelectorAll('[data-flag-grp]').forEach((btn) => {
@@ -1961,33 +1983,46 @@ const INITIAL_BALANCE = 10000;
       const candleEndLimit = currentCandle.time + 14400;
       const revealedEvents = allEvents.filter((e) => e.time < candleEndLimit);
       const markerByTime = new Map();
-      for (const e of revealedEvents.slice(-40)) {
-        const bIdx = findCandleIndexForEvent(visible, e.time);
-        const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
-        const label = e.actual && e.actual !== '-' ? `${e.category} (${e.actual})` : e.category;
-        const cur = markerByTime.get(snapTime);
-        if (!cur) {
-          markerByTime.set(snapTime, {
-            time: snapTime,
-            position: 'aboveBar',
-            color: '#f59e0b',
-            shape: 'arrowDown',
-            labels: [label]
-          });
-        } else if (!cur.labels.includes(label)) {
-          cur.labels.push(label);
+        for (const e of revealedEvents.slice(-40)) {
+          const bIdx = findCandleIndexForEvent(visible, e.time);
+          const snapTime = bIdx >= 0 ? visible[bIdx].time : e.time;
+          const shortCat = e.category === 'SUKU BUNGA' ? 'RATE' : e.category;
+          const label = e.actual && e.actual !== '-' ? `${shortCat} (${e.actual})` : shortCat;
+          const cur = markerByTime.get(snapTime);
+          if (!cur) {
+            markerByTime.set(snapTime, {
+              time: snapTime,
+              barIdx: bIdx,
+              color: '#f59e0b',
+              labels: [label]
+            });
+          } else if (!cur.labels.includes(label)) {
+            cur.labels.push(label);
+          }
         }
-      }
-      const markers = Array.from(markerByTime.values())
-        .sort((a, b) => a.time - b.time)
-        .map((m) => ({
-          time: m.time,
-          position: m.position,
-          color: m.color,
-          shape: m.shape,
-          text: m.labels.join(' | ')
-        }));
-      candleSeries.setMarkers(markers);
+        let prevPlaced = null;
+        const markers = Array.from(markerByTime.values())
+          .sort((a, b) => a.time - b.time)
+          .map((m) => {
+            let position = 'aboveBar';
+            let shape = 'arrowDown';
+            const closeByBar = prevPlaced && m.barIdx >= 0 && prevPlaced.barIdx >= 0
+              ? (m.barIdx - prevPlaced.barIdx) <= 4
+              : (prevPlaced && Math.abs(m.time - prevPlaced.time) <= 14400 * 4);
+            if (closeByBar && prevPlaced.position === 'aboveBar') {
+              position = 'belowBar';
+              shape = 'arrowUp';
+            }
+            prevPlaced = { barIdx: m.barIdx, time: m.time, position };
+            return {
+              time: m.time,
+              position,
+              color: m.color,
+              shape,
+              text: m.labels.join(' | ')
+            };
+          });
+        candleSeries.setMarkers(markers);
 
       if (!isLiveMode) {
         document.getElementById('simClock').textContent = formatWib(currentCandle.time);
@@ -1995,23 +2030,27 @@ const INITIAL_BALANCE = 10000;
         document.getElementById('simPrice').textContent = `${activeInstrument}: ${fmtPx(currentCandle.close)}`;
       }
 
-      const justReleased = revealedEvents.filter((e) => currentCandle.time - e.time >= 0 && currentCandle.time - e.time <= 14400);
-      const upcomingInBar = allEvents.filter((e) => e.time > currentCandle.time && e.time < candleEndLimit);
-      const alertBox = document.getElementById('newsAlertBox');
+      const barStartLimit = currentIndex > 0 ? allCandles[currentIndex - 1].time + 14400 : currentCandle.time;
+        const releasedInBar = revealedEvents
+          .filter((e) => e.time >= barStartLimit && e.time < candleEndLimit)
+          .sort((a, b) => a.time - b.time);
+        const alertBox = document.getElementById('newsAlertBox');
 
-      if (justReleased.length) {
-        const ev = justReleased[justReleased.length - 1];
-        alertBox.style.display = 'block';
-        alertBox.style.borderColor = 'rgba(245, 158, 11, 0.55)';
-        alertBox.innerHTML = `📰 <strong>RILIS ${formatWib(ev.time)}: [${ev.category}] ${ev.title}</strong> • Act: <strong>${ev.actual}</strong> | Fc: ${ev.forecast} | Prev: ${ev.previous}`;
-      } else if (upcomingInBar.length) {
-        const ev = upcomingInBar[0];
-        alertBox.style.display = 'block';
-        alertBox.style.borderColor = 'rgba(56, 189, 248, 0.55)';
-        alertBox.innerHTML = `⏳ <strong>BELUM RILIS (Jadwal ${formatWib(ev.time)}):</strong> [${ev.category}] ${ev.title} • Consensus: <strong>${ev.forecast}</strong> | Previous: <strong>${ev.previous}</strong>`;
-      } else {
-        alertBox.style.display = 'none';
-      }
+        if (releasedInBar.length) {
+          const allHaveActual = releasedInBar.every((ev) => ev.actual != null && String(ev.actual).trim() !== '' && String(ev.actual).trim() !== '-');
+          alertBox.style.display = 'block';
+          alertBox.style.borderColor = allHaveActual ? 'rgba(245, 158, 11, 0.55)' : 'rgba(56, 189, 248, 0.55)';
+          alertBox.innerHTML = releasedInBar
+            .map((ev) => {
+              const hasAct = ev.actual != null && String(ev.actual).trim() !== '' && String(ev.actual).trim() !== '-';
+              return hasAct
+                ? `📰 <strong>RILIS ${formatWib(ev.time)}: [${ev.category}] ${ev.title}</strong> • Act: <strong>${ev.actual}</strong> | Fc: ${ev.forecast} | Prev: ${ev.previous}`
+                : `⏳ <strong>JADWAL ${formatWib(ev.time)}: [${ev.category}] ${ev.title}</strong> • Fc: <strong>${ev.forecast}</strong> | Prev: ${ev.previous}`;
+            })
+            .join('<br>');
+        } else {
+          alertBox.style.display = 'none';
+        }
 
       updateHudAndPositions(currentCandle);
       renderBottomChartFlagPins();
