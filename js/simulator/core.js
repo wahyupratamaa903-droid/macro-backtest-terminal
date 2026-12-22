@@ -2950,7 +2950,7 @@ window.__XAU_SIM_BRIDGE__ = {
       pnl = pips * lot * 10;
     }
 
-    let bars = Number(tr.bars ?? tr.barsHeld ?? tr.holdBars ?? tr.durationBars ?? tr.duration);
+    let bars = (Number.isFinite(Number(tr.barsHeld)) && Number(tr.barsHeld) > 0) ? Number(tr.barsHeld) : Number(tr.bars ?? tr.holdBars ?? tr.durationBars ?? tr.duration);
     if (!Number.isFinite(bars) || bars <= 0) {
       if (entrySec && exitSec && exitSec > entrySec) {
         bars = Math.max(1, Math.round((exitSec - entrySec) / 14400));

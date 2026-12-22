@@ -223,7 +223,7 @@
         const tr = trades[i];
         const pnl = Number.isFinite(Number(tr.pnl ?? tr.profit)) ? Number(tr.pnl ?? tr.profit) : 0;
         const pips = Number.isFinite(Number(tr.pips)) ? Number(tr.pips) : 0;
-        const rawBars = Number(tr.bars ?? tr.barsHeld ?? tr.durationBars);
+        const rawBars = (Number.isFinite(Number(tr.barsHeld)) && Number(tr.barsHeld) > 0) ? Number(tr.barsHeld) : Number(tr.bars ?? tr.durationBars);
         const hasValidBars = Number.isFinite(rawBars) && rawBars > 0;
         const bars = hasValidBars ? rawBars : 1;
         const dirRaw = String(tr.type ?? tr.side ?? tr.direction ?? 'BUY').toUpperCase();
