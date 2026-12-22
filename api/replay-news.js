@@ -1,4 +1,5 @@
 import * as archiveMod from './_data/ff-verified-2007-2025.js';
+import supplement2025_2026 from './_data/ff-verified-2025-2026-supplement.js';
 import { fetchForexFactoryEvents } from './_lib/forexfactory-archive.js';
 
 function getVerifiedArchiveRows() {
@@ -204,8 +205,14 @@ export default async function handler(req, res) {
       if (norm) upsertEvent(norm, 2);
     }
 
+    for (const row of (Array.isArray(supplement2025_2026) ? supplement2025_2026 : [])) {
+      const norm = normalizeVerifiedRow(row);
+      if (norm) upsertEvent(norm, 2);
+    }
+
     try {
-      const extra2026 = await fetchForexFactoryEvents({ startYear: 2026, endYear: 2026 });
+      const maxYear = Math.max(2026, new Date().getUTCFullYear());
+      const extra2026 = await fetchForexFactoryEvents(2026, maxYear);
       if (Array.isArray(extra2026)) {
         for (const row of extra2026) {
           const norm = normalizeVerifiedRow(row);
