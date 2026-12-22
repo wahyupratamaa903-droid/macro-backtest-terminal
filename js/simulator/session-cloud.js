@@ -190,7 +190,9 @@
 
     const live = bridgeGet();
     ses.instrument = live.instrument || ses.instrument || 'XAUUSD';
-    ses.initialBalance = live.initialBalance;
+    if (!(Number.isFinite(Number(ses.initialBalance)) && Number(ses.initialBalance) > 0) && Number.isFinite(Number(live.initialBalance)) && Number(live.initialBalance) > 0) {
+      ses.initialBalance = Number(live.initialBalance);
+    }
     ses.balance = live.balance;
     ses.closedTrades = live.closedTrades;
     ses.openPositions = live.openPositions;

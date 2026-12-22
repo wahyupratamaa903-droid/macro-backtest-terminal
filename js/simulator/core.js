@@ -43,7 +43,7 @@ window.__GET_INITIAL_SAVED_RANGE__ = function () {
 };
 // === END BOOT SAVED PERIOD RANGE HELPER ===
 
-const INITIAL_BALANCE = 10000;
+let INITIAL_BALANCE = 10000;
     const INSTRUMENT_CONFIGS = {
       XAUUSD: { code: 'XAUUSD', label: 'XAU/USD', pipSize: 0.1, decimals: 2, pipValuePerLot: 10, defaultSl: 200, defaultTp: 400, altTp: 600, slStep: 10, slMin: 10, liveSource: 'Swissquote Spot XAU/USD' },
       EURUSD: { code: 'EURUSD', label: 'EUR/USD', pipSize: 0.0001, decimals: 5, pipValuePerLot: 10, defaultSl: 25, defaultTp: 50, altTp: 75, slStep: 1, slMin: 1, liveSource: 'Swissquote Spot EUR/USD' }
@@ -2475,7 +2475,7 @@ const INITIAL_BALANCE = 10000;
 
     document.getElementById('clearJournalBtn').onclick = () => {
       if (!closedTrades.length) return;
-      if (!confirm('Hapus seluruh riwayat jurnal transaksi tertutup dan kembalikan Balance ke $10,000?')) return;
+      if (!confirm(`Hapus seluruh riwayat jurnal transaksi tertutup dan kembalikan Balance ke $${INITIAL_BALANCE.toLocaleString('en-US')}?`)) return;
       closedTrades = [];
       balance = INITIAL_BALANCE;
       peakEquity = INITIAL_BALANCE;
@@ -2715,7 +2715,7 @@ window.__XAU_SIM_BRIDGE__ = {
     if (!ses || typeof ses !== 'object') return;
     window.__IS_APPLYING_SESSION__ = true;
     try {
-      const initBal = Number(ses.initialBalance) || ((typeof INITIAL_BALANCE !== 'undefined') ? Number(INITIAL_BALANCE) : 10000);
+      const initBal = (Number.isFinite(Number(ses.initialBalance)) && Number(ses.initialBalance) > 0) ? Number(ses.initialBalance) : 10000;
       const targetTrades = Array.isArray(ses.closedTrades) ? JSON.parse(JSON.stringify(ses.closedTrades)).filter((t) => t && typeof t === 'object' && !Array.isArray(t)) : [];
       const __targetInst = ses.instrument
         ? resolveSimPair(ses.instrument)
@@ -2729,7 +2729,7 @@ window.__XAU_SIM_BRIDGE__ = {
       const netPnl = targetTrades.reduce((acc, t) => acc + (Number(t && (t.pnl ?? t.profit ?? 0)) || 0), 0);
       const exactBal = targetTrades.length ? Number((initBal + netPnl).toFixed(2)) : ((ses.balance !== null && ses.balance !== undefined && ses.balance !== '' && Number.isFinite(Number(ses.balance))) ? Number(ses.balance) : initBal);
 
-      // INITIAL_BALANCE adalah const; tidak diubah ulang
+      INITIAL_BALANCE = initBal;
       if (typeof balance !== 'undefined') balance = exactBal;
 
       if (typeof closedTrades !== 'undefined' && Array.isArray(closedTrades)) { closedTrades.length = 0; targetTrades.forEach((t) => closedTrades.push(t)); }
