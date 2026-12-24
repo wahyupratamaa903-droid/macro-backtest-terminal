@@ -66,6 +66,42 @@ let INITIAL_BALANCE = 10000;
       } catch (_) {}
       return 'XAUUSD';
     }
+    const ORDER_PREFS_KEY = 'mbt_sim_order_prefs_v1';
+    function loadOrderPrefsMap() {
+      try {
+        const raw = localStorage.getItem(ORDER_PREFS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+    function getOrderPrefsForPair(pairCode) {
+      const code = resolveSimPair(pairCode);
+      const map = loadOrderPrefsMap();
+      const item = map[code];
+      return (item && typeof item === 'object') ? item : null;
+    }
+    function saveOrderPrefsForPair(pairCode, patch) {
+      try {
+        const code = resolveSimPair(pairCode);
+        const map = loadOrderPrefsMap();
+        const prev = (map[code] && typeof map[code] === 'object') ? map[code] : {};
+        map[code] = { ...prev, ...patch };
+        localStorage.setItem(ORDER_PREFS_KEY, JSON.stringify(map));
+      } catch (_) {}
+    }
+    function syncOrderChipsActiveState(cfg, slVal, tpVal, lotVal) {
+      document.querySelectorAll('[data-rr]').forEach((chip) => {
+        const parts = String(chip.dataset.rr || '').split(',').map(Number);
+        const match = Number(slVal) === parts[0] && Number(tpVal) === parts[1];
+        chip.classList.toggle('active', match);
+      });
+      document.querySelectorAll('[data-lot]').forEach((chip) => {
+        const match = Math.abs(Number(chip.dataset.lot) - Number(lotVal)) < 1e-6;
+        chip.classList.toggle('active', match);
+      });
+    }
     function getInstCfg(code) {
       return INSTRUMENT_CONFIGS[resolveSimPair(code || activeInstrument)];
     }
@@ -224,27 +260,44 @@ let INITIAL_BALANCE = 10000;
 
       const slEl = document.getElementById('slPipsInput');
       const tpEl = document.getElementById('tpPipsInput');
+      const lotEl = document.getElementById('lotInput');
+      const savedPrefs = getOrderPrefsForPair(cfg.code);
       if (slEl) {
         slEl.min = String(cfg.slMin);
         slEl.step = String(cfg.slStep);
-        if (resetInputs) slEl.value = String(cfg.defaultSl);
+        if (resetInputs) {
+          const savedSl = Number(savedPrefs?.sl);
+          slEl.value = (Number.isFinite(savedSl) && savedSl >= cfg.slMin)
+            ? String(savedSl)
+            : String(cfg.defaultSl);
+        }
       }
       if (tpEl) {
         tpEl.min = String(cfg.slMin);
         tpEl.step = String(cfg.slStep);
-        if (resetInputs) tpEl.value = String(cfg.defaultTp);
+        if (resetInputs) {
+          const savedTp = Number(savedPrefs?.tp);
+          tpEl.value = (Number.isFinite(savedTp) && savedTp >= cfg.slMin)
+            ? String(savedTp)
+            : String(cfg.defaultTp);
+        }
+      }
+      if (resetInputs && lotEl) {
+        const savedLot = Number(savedPrefs?.lot);
+        if (Number.isFinite(savedLot) && savedLot >= 0.01) {
+          lotEl.value = savedLot.toFixed(2);
+        }
       }
       const rrChips = document.querySelectorAll('[data-rr]');
       if (rrChips[0]) {
-        rrChips[0].dataset.rr = `${cfg.defaultSl},${cfg.defaultTp}`;
-        rrChips[0].textContent = `1:2 (${cfg.defaultSl}/${cfg.defaultTp})`;
-        if (resetInputs) rrChips[0].classList.add('active');
+        rrChips[0].dataset.rr = cfg.defaultSl + ',' + cfg.defaultTp;
+        rrChips[0].textContent = '1:2 (' + cfg.defaultSl + '/' + cfg.defaultTp + ')';
       }
       if (rrChips[1]) {
-        rrChips[1].dataset.rr = `${cfg.defaultSl},${cfg.altTp}`;
-        rrChips[1].textContent = `1:3 (${cfg.defaultSl}/${cfg.altTp})`;
-        if (resetInputs) rrChips[1].classList.remove('active');
+        rrChips[1].dataset.rr = cfg.defaultSl + ',' + cfg.altTp;
+        rrChips[1].textContent = '1:3 (' + cfg.defaultSl + '/' + cfg.altTp + ')';
       }
+      syncOrderChipsActiveState(cfg, slEl ? slEl.value : '', tpEl ? tpEl.value : '', lotEl ? lotEl.value : '');
       const __nl = document.getElementById('chartNewsLabelLayer');
       if (__nl) __nl.innerHTML = '';
       const badge = document.getElementById('dataSourceBadge');
@@ -1718,6 +1771,13 @@ let INITIAL_BALANCE = 10000;
       }
       if (saveNow) {
         persistJournalNow(true);
+        if (typeof window.__REFRESH_MYFXBOOK_ANALYTICS__ === 'function' && !window.__IN_MFX__) {
+          window.__IN_MFX__ = true;
+          try { window.__REFRESH_MYFXBOOK_ANALYTICS__(INITIAL_BALANCE, closedTrades); } finally { window.__IN_MFX__ = false; }
+        }
+        if (typeof window.__REFRESH_THREE_NEWS__ === 'function') {
+          try { window.__REFRESH_THREE_NEWS__(); } catch (_) {}
+        }
       }
     }
 
@@ -2296,6 +2356,14 @@ let INITIAL_BALANCE = 10000;
         window.__IN_MFX__ = true;
         try { window.__REFRESH_MYFXBOOK_ANALYTICS__(INITIAL_BALANCE, closedTrades); } finally { window.__IN_MFX__ = false; }
       }
+      if (typeof window.__REFRESH_THREE_NEWS__ === 'function') {
+        const __t0 = closedTrades[0];
+        const __newsSig = closedTrades.length + '|' + (__t0 ? (__t0.id + ':' + (__t0.exitTime ?? '') + ':' + __t0.pnl + ':' + __t0.reason + ':' + (__t0.pureDirectLoss ? 1 : 0)) : '');
+        if (window.__LAST_THREE_NEWS_SIG__ !== __newsSig) {
+          window.__LAST_THREE_NEWS_SIG__ = __newsSig;
+          try { window.__REFRESH_THREE_NEWS__(); } catch (_) {}
+        }
+      }
       document.getElementById('statTrades').textContent = String(total);
       document.getElementById('statHold').textContent = `${avgHold.toFixed(1)} bar`;
 
@@ -2423,6 +2491,10 @@ let INITIAL_BALANCE = 10000;
         document.querySelectorAll('[data-lot]').forEach((c) => c.classList.remove('active'));
         chip.classList.add('active');
         document.getElementById('lotInput').value = chip.dataset.lot;
+        const __lVal = Number(chip.dataset.lot);
+        if (Number.isFinite(__lVal) && __lVal >= 0.01) {
+          saveOrderPrefsForPair(activeInstrument, { lot: __lVal });
+        }
       };
     });
 
@@ -2433,6 +2505,12 @@ let INITIAL_BALANCE = 10000;
         const [sl, tp] = chip.dataset.rr.split(',');
         document.getElementById('slPipsInput').value = sl;
         document.getElementById('tpPipsInput').value = tp;
+        const __cfgRr = getInstCfg(activeInstrument);
+        const __slN = Number(sl);
+        const __tpN = Number(tp);
+        if (Number.isFinite(__slN) && __slN >= __cfgRr.slMin && Number.isFinite(__tpN) && __tpN >= __cfgRr.slMin) {
+          saveOrderPrefsForPair(activeInstrument, { sl: __slN, tp: __tpN });
+        }
       };
     });
 
@@ -2441,9 +2519,37 @@ let INITIAL_BALANCE = 10000;
       const slPips = Math.max(__rCfg.slMin, Number(document.getElementById('slPipsInput').value || __rCfg.defaultSl));
       const riskUsd = balance * 0.01;
       const calcLot = Math.max(0.01, Number((riskUsd / (slPips * __rCfg.pipValuePerLot)).toFixed(2)));
-      document.getElementById('lotInput').value = calcLot;
-      showToast(`Auto 1% Risk ($${riskUsd.toFixed(0)}): ${calcLot} lot`);
+      document.getElementById('lotInput').value = calcLot.toFixed(2);
+      saveOrderPrefsForPair(activeInstrument, { lot: calcLot });
+      syncOrderChipsActiveState(__rCfg, slPips, document.getElementById('tpPipsInput')?.value, calcLot);
+      showToast('Auto 1% Risk ($' + riskUsd.toFixed(0) + '): ' + calcLot.toFixed(2) + ' lot');
     };
+
+    const __bindOrderInputPref = (elId, fieldKey) => {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      const saveField = () => {
+        const __iCfg = getInstCfg(activeInstrument);
+        const raw = Number(el.value);
+        const minOk = fieldKey === 'lot' ? 0.01 : __iCfg.slMin;
+        if (Number.isFinite(raw) && raw >= minOk) {
+          const patch = {};
+          patch[fieldKey] = raw;
+          saveOrderPrefsForPair(__iCfg.code, patch);
+        }
+        syncOrderChipsActiveState(
+          __iCfg,
+          document.getElementById('slPipsInput')?.value,
+          document.getElementById('tpPipsInput')?.value,
+          document.getElementById('lotInput')?.value
+        );
+      };
+      el.addEventListener('input', saveField);
+      el.addEventListener('change', saveField);
+    };
+    __bindOrderInputPref('slPipsInput', 'sl');
+    __bindOrderInputPref('tpPipsInput', 'tp');
+    __bindOrderInputPref('lotInput', 'lot');
 
     document.getElementById('beAllBtn').onclick = () => {
       const cur = allCandles[currentIndex];

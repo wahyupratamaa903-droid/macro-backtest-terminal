@@ -10,6 +10,14 @@
   const fetchedYearsSet = new Set();
   let isPatchingJournalDom = false;
   let journalObserverAttached = false;
+  let threeNewsDebounceTimer = null;
+  let lastObservedThreeNewsSig = null;
+
+  function computeThreeNewsTradesSig(trades) {
+    const arr = Array.isArray(trades) ? trades : [];
+    const t0 = arr[0];
+    return arr.length + '|' + (t0 ? [t0.id ?? '', t0.exitTime ?? t0.closeTime ?? '', t0.pnl ?? t0.profit ?? '', t0.reason ?? ''].join(':') : '');
+  }
 
   // === A. SADAP RESPONS /api/replay-news SECARA OTOMATIS ===
   const origFetchForNews = window.fetch.bind(window);
@@ -91,6 +99,11 @@
       const obs = new MutationObserver(() => {
         if (isPatchingJournalDom) return;
         enforceJournalDOM();
+        const curSig = computeThreeNewsTradesSig(getActiveSessionTrades());
+        if (lastObservedThreeNewsSig !== null && curSig !== lastObservedThreeNewsSig) {
+          lastObservedThreeNewsSig = curSig;
+          scheduleThreeNewsRefresh();
+        }
       });
       obs.observe(tbody, { childList: true });
     }
@@ -616,6 +629,14 @@
     return box;
   }
 
+  function scheduleThreeNewsRefresh() {
+    clearTimeout(threeNewsDebounceTimer);
+    threeNewsDebounceTimer = setTimeout(() => {
+      refreshThreeNewsPanel();
+    }, 80);
+  }
+  window.__REFRESH_THREE_NEWS__ = scheduleThreeNewsRefresh;
+
   async function refreshThreeNewsPanel() {
     ensureThreeNewsUI();
     const contentEl = document.getElementById('threeNewsContent');
@@ -623,6 +644,7 @@
     if (!contentEl) return;
 
     const trades = getActiveSessionTrades();
+    lastObservedThreeNewsSig = computeThreeNewsTradesSig(trades);
     enforceJournalDOM(trades);
 
     const events = await resolveVerifiedMacroEvents(trades);
