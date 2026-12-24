@@ -1530,7 +1530,7 @@ let INITIAL_BALANCE = 10000;
         if (isTracked) {
           if (prevMovedFav && touchEntryFromFav) pos.returnedToEntryAfterFav = true;
           if (prevMovedAdv && touchEntryFromAdv) pos.returnedToEntryAfterAdv = true;
-          if (prevHit1R && touchEntryFromFav) pos.retestEntryAfter1R = true;
+          if (prevHit1R && touchEntryFromFav && !(pos.hit2RLocked && pos.hit2RNoRetest)) pos.retestEntryAfter1R = true;
           if (pos.barsSeen > 1 && favDist >= moveThr && touchEntryFromFav && closeAtOrPastEntryAdv) {
             pos.returnedToEntryAfterFav = true;
           }
@@ -1553,7 +1553,7 @@ let INITIAL_BALANCE = 10000;
           } else if (hitSl) { hitPrice = pos.slPrice; reason = 'BE HIT'; }
           else if (hitTp) { hitPrice = pos.tpPrice; reason = 'TP HIT'; }
 
-          if (reason === 'BE HIT' && isTracked && prevHit1R) {
+          if (reason === 'BE HIT' && isTracked && prevHit1R && !(pos.hit2RLocked && pos.hit2RNoRetest)) {
             pos.retestEntryAfter1R = true;
           }
           if (reason === 'TP HIT' && isTracked && barHit2R && !pos.hit2RLocked) {
@@ -1682,9 +1682,9 @@ let INITIAL_BALANCE = 10000;
       const __hit2RNoRetest = __pathTracked && Boolean(pos.hit2R) && (
         pos.hit2RLocked ? Boolean(pos.hit2RNoRetest) : !pos.returnedToEntryAfterFav
       );
-      const __retestEntryAfter1R = __pathTracked && Boolean(pos.retestEntryAfter1R);
-      const __pureDirectLoss = __pathTracked && pnl < 0 && reason === 'SL HIT' &&
-        !pos.hit1R && !pos.returnedToEntryAfterFav && !pos.returnedToEntryAfterAdv;
+      const __retestEntryAfter1R = __pathTracked && !__hit2RNoRetest && Boolean(pos.retestEntryAfter1R);
+      const __pureDirectLoss = __pathTracked && !__hit2RNoRetest && !__retestEntryAfter1R &&
+        pnl < 0 && reason === 'SL HIT' && !pos.hit1R;
 
       closedTrades.unshift({
         id: pos.id,
@@ -2695,15 +2695,23 @@ window.__XAU_SIM_BRIDGE__ = {
     const idx = (typeof currentIndex !== 'undefined') ? Number(currentIndex) : 0;
     const startEl = document.getElementById('startDate');
     const endEl = document.getElementById('endDate');
+    const liveStartIso = (typeof appliedStartIso !== 'undefined' && appliedStartIso) ? appliedStartIso : (startEl ? startEl.value : '');
+    const liveEndIso = (typeof appliedEndIso !== 'undefined' && appliedEndIso) ? appliedEndIso : (endEl ? endEl.value : '');
+    const livePeak = (typeof peakEquity !== 'undefined' && Number.isFinite(Number(peakEquity))) ? Number(peakEquity) : bal;
+    const liveDd = (typeof maxDrawdownPct !== 'undefined' && Number.isFinite(Number(maxDrawdownPct))) ? Number(maxDrawdownPct) : 0;
+    const liveRangeCursor = (typeof rangeStartCursor !== 'undefined' && Number.isFinite(Number(rangeStartCursor))) ? Number(rangeStartCursor) : 0;
     return {
       instrument: activeInstrument,
       balance: bal,
       initialBalance: initBal,
+      peakEquity: livePeak,
+      maxDrawdownPct: liveDd,
       closedTrades: JSON.parse(JSON.stringify(trades)),
       openPositions: JSON.parse(JSON.stringify(pos)),
       currentIndex: idx,
-      appliedStartIso: startEl ? startEl.value : '',
-      appliedEndIso: endEl ? endEl.value : ''
+      rangeStartCursor: liveRangeCursor,
+      appliedStartIso: liveStartIso,
+      appliedEndIso: liveEndIso
     };
   },
   getCandlesAndEvents() {

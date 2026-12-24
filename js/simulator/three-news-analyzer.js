@@ -284,9 +284,9 @@
   function threeNewsWorkerMain() {
     // Jadwal terverifikasi 3 Berita Utama USD tahun 2026 (WIB) sebagai pengaman jika arsip statis berhenti di 2025
     const VERIFIED_2026_CORE_SCHEDULE = [
-      // NFP 2026
+      // NFP 2026 (12 rilis resmi, sinkron dengan ff-verified-2025-2026-supplement.js)
       { title: 'Non-Farm Employment Change', time: '2026-01-09 20:30 WIB' },
-      { title: 'Non-Farm Employment Change', time: '2026-02-06 20:30 WIB' },
+      { title: 'Non-Farm Employment Change', time: '2026-02-11 20:30 WIB' },
       { title: 'Non-Farm Employment Change', time: '2026-03-06 20:30 WIB' },
       { title: 'Non-Farm Employment Change', time: '2026-04-03 19:30 WIB' },
       { title: 'Non-Farm Employment Change', time: '2026-05-08 19:30 WIB' },
@@ -297,20 +297,19 @@
       { title: 'Non-Farm Employment Change', time: '2026-10-02 19:30 WIB' },
       { title: 'Non-Farm Employment Change', time: '2026-11-06 20:30 WIB' },
       { title: 'Non-Farm Employment Change', time: '2026-12-04 20:30 WIB' },
-      // CPI 2026
+      // CPI y/y 2026 (11 rilis resmi; Okt 2026 tidak memiliki basis y/y)
       { title: 'CPI y/y', time: '2026-01-13 20:30 WIB' },
-      { title: 'CPI y/y', time: '2026-02-11 20:30 WIB' },
+      { title: 'CPI y/y', time: '2026-02-13 20:30 WIB' },
       { title: 'CPI y/y', time: '2026-03-11 19:30 WIB' },
       { title: 'CPI y/y', time: '2026-04-10 19:30 WIB' },
       { title: 'CPI y/y', time: '2026-05-12 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-06-11 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-07-15 19:30 WIB' },
+      { title: 'CPI y/y', time: '2026-06-10 19:30 WIB' },
+      { title: 'CPI y/y', time: '2026-07-14 19:30 WIB' },
       { title: 'CPI y/y', time: '2026-08-12 19:30 WIB' },
       { title: 'CPI y/y', time: '2026-09-11 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-10-15 19:30 WIB' },
-      { title: 'CPI y/y', time: '2026-11-12 20:30 WIB' },
+      { title: 'CPI y/y', time: '2026-10-14 19:30 WIB' },
       { title: 'CPI y/y', time: '2026-12-10 20:30 WIB' },
-      // FOMC / Federal Funds Rate 2026
+      // FOMC / Federal Funds Rate 2026 (8 rilis resmi)
       { title: 'Federal Funds Rate', time: '2026-01-29 02:00 WIB' },
       { title: 'Federal Funds Rate', time: '2026-03-19 01:00 WIB' },
       { title: 'Federal Funds Rate', time: '2026-04-30 01:00 WIB' },
@@ -539,9 +538,10 @@
         return { ...s, decided, winRate, lossRate, winBarPct, lossBarPct, pf };
       });
 
-      const active = list.filter((n) => n.total > 0);
-      const mostProfitable = [...active].sort((a, b) => (b.netPnl - a.netPnl) || (b.winRate - a.winRate))[0] || null;
-      const mostLoss = [...active].sort((a, b) => (a.netPnl - b.netPnl) || (b.lossRate - a.lossRate))[0] || null;
+      const profitable = list.filter((n) => n.wins > 0 && n.netPnl > 0);
+      const losing = list.filter((n) => n.losses > 0 && n.netPnl < 0);
+      const mostProfitable = [...profitable].sort((a, b) => (b.netPnl - a.netPnl) || (b.winRate - a.winRate) || (b.wins - a.wins))[0] || null;
+      const mostLoss = [...losing].sort((a, b) => (a.netPnl - b.netPnl) || (b.lossRate - a.lossRate) || (b.losses - a.losses))[0] || null;
 
       return {
         elapsedMs: performance.now() - t0,
@@ -649,13 +649,13 @@
       <div class="fn-verdict-grid">
         <div class="fn-verdict-card" style="border-color:rgba(34,197,94,0.35);">
           <small>🏆 PALING SERING UNTUNG</small>
-          <strong style="color:#34d399;">${best ? `${best.key} (${best.winRate.toFixed(0)}% WR)` : 'Belum Ada Data'}</strong>
-          <span>${best ? `${best.wins}x Untung / ${best.losses}x Rugi (${best.netPnl >= 0 ? '+$' : '-$'}${Math.abs(best.netPnl).toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
+          <strong style="color:#34d399;">${best ? `${best.key} (${best.winRate.toFixed(0)}% WR)` : 'Belum Ada'}</strong>
+          <span>${best ? `${best.wins}x Untung / ${best.losses}x Rugi (${best.netPnl >= 0 ? '+$' : '-$'}${Math.abs(best.netPnl).toFixed(0)})` : 'Belum ada berita profit'}</span>
         </div>
         <div class="fn-verdict-card" style="border-color:rgba(239,68,68,0.35);">
           <small>💀 PALING SERING RUGI</small>
-          <strong style="color:#f87171;">${worst ? `${worst.key} (${worst.lossRate.toFixed(0)}% Loss)` : 'Belum Ada Data'}</strong>
-          <span>${worst ? `${worst.losses}x Rugi / ${worst.wins}x Untung (${worst.netPnl >= 0 ? '+$' : '-$'}${Math.abs(worst.netPnl).toFixed(0)})` : 'Entry di sekitar rilis berita'}</span>
+          <strong style="color:#f87171;">${worst ? `${worst.key} (${worst.lossRate.toFixed(0)}% Loss)` : 'Belum Ada'}</strong>
+          <span>${worst ? `${worst.losses}x Rugi / ${worst.wins}x Untung (${worst.netPnl >= 0 ? '+$' : '-$'}${Math.abs(worst.netPnl).toFixed(0)})` : 'Belum ada berita rugi'}</span>
         </div>
       </div>
     `;

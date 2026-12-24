@@ -270,16 +270,23 @@
         }
 
         if (tr.pathTracked === true) {
-          trackedCount++;
-          if (tr.hit2RNoRetest === true) hit2RNoRetestCount++;
-          if (tr.retestEntryAfter1R === true) retestAfter1RCount++;
-          if (tr.pureDirectLoss === true) pureDirectLossCount++;
-        }
+        trackedCount++;
+        const trReason = String(tr.reason ?? tr.closeReason ?? tr.exitReason ?? '').toUpperCase();
+        const is2RNoRetest = tr.hit2RNoRetest === true;
+        const isRetest1R = !is2RNoRetest && tr.retestEntryAfter1R === true;
+        const isPureLoss = !is2RNoRetest && !isRetest1R && (
+          tr.pureDirectLoss === true ||
+          (pnl < 0 && /SL\s*HIT|^SL$/.test(trReason) && tr.hit1R !== true)
+        );
+        if (is2RNoRetest) hit2RNoRetestCount++;
+        else if (isRetest1R) retestAfter1RCount++;
+        else if (isPureLoss) pureDirectLossCount++;
+      }
 
-        if (!bestDollarTr || pnl > (Number(bestDollarTr.pnl ?? bestDollarTr.profit ?? 0) || 0)) bestDollarTr = tr;
-        if (!worstDollarTr || pnl < (Number(worstDollarTr.pnl ?? worstDollarTr.profit ?? 0) || 0)) worstDollarTr = tr;
-        if (!bestPipTr || pips > (Number(bestPipTr.pips ?? 0) || 0)) bestPipTr = tr;
-        if (!worstPipTr || pips < (Number(worstPipTr.pips ?? 0) || 0)) worstPipTr = tr;
+        if (pnl > 0 && (!bestDollarTr || pnl > (Number(bestDollarTr.pnl ?? bestDollarTr.profit ?? 0) || 0))) bestDollarTr = tr;
+      if (pnl < 0 && (!worstDollarTr || pnl < (Number(worstDollarTr.pnl ?? worstDollarTr.profit ?? 0) || 0))) worstDollarTr = tr;
+      if (pips > 0 && (!bestPipTr || pips > (Number(bestPipTr.pips ?? 0) || 0))) bestPipTr = tr;
+      if (pips < 0 && (!worstPipTr || pips < (Number(worstPipTr.pips ?? 0) || 0))) worstPipTr = tr;
 
         const entrySec = parseEpochSec(tr.entryTime ?? tr.openTime ?? tr.time ?? tr.timestamp);
         const exitSec = parseEpochSec(tr.exitTime ?? tr.closeTime);
@@ -356,10 +363,15 @@
       const endingBalance = totalCount > 0 ? (initBal + netPnl) : (Number(ses.balance) || initBal);
       const totalReturnRatio = initBal > 0 ? ((endingBalance - initBal) / initBal) : 0;
 
-      const startIsoSec = ses.appliedStartIso ? parseEpochSec(ses.appliedStartIso + ' 00:00') : null;
-      const endIsoSec = ses.appliedEndIso ? parseEpochSec(ses.appliedEndIso + ' 23:59') : null;
+      const bridgeSt = (window.__XAU_SIM_BRIDGE__ && typeof window.__XAU_SIM_BRIDGE__.getState === 'function')
+        ? window.__XAU_SIM_BRIDGE__.getState()
+        : {};
+      const effStartIso = ses.appliedStartIso || bridgeSt.appliedStartIso || '';
+      const effEndIso = ses.appliedEndIso || bridgeSt.appliedEndIso || '';
+      const startIsoSec = effStartIso ? parseEpochSec(effStartIso + ' 00:00') : null;
+      const endIsoSec = effEndIso ? parseEpochSec(effEndIso + ' 23:59') : null;
       let spanDays = 1;
-      if (startIsoSec && endIsoSec && endIsoSec > startIsoSec && ses.appliedStartIso !== '2010-01-01') {
+      if (startIsoSec && endIsoSec && endIsoSec > startIsoSec && effStartIso !== '2010-01-01') {
         spanDays = Math.max(1, (endIsoSec - startIsoSec) / 86400);
       } else if (Number.isFinite(minSec) && Number.isFinite(maxSec) && maxSec > minSec) {
         spanDays = Math.max(1, (maxSec - minSec) / 86400);
@@ -369,6 +381,7 @@
         if (!totalCount || totalReturnRatio === 0) return 0;
         if (1 + totalReturnRatio <= 0) return -100;
         const effectiveSpan = Math.max(spanDays, 1);
+        if (effectiveSpan < targetDays) return totalReturnRatio * 100;
         if (targetDays >= 360 && effectiveSpan >= 320 && effectiveSpan <= 370) {
           return totalReturnRatio * 100;
         }
@@ -379,7 +392,10 @@
       const monthlyPct = calcPeriodPct(30.4375);
       const yearlyPct = calcPeriodPct(365.25);
 
-      const fmtPct = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+      const fmtPct = (v) => {
+        const clean = Math.abs(v) < 0.005 ? 0 : v;
+        return `${clean >= 0 ? '+' : ''}${clean.toFixed(2)}%`;
+      };
       const pctColor = (v) => (v > 0 ? '#34d399' : (v < 0 ? '#f87171' : '#cbd5e1'));
 
       const longDecided = longWon + longLost;

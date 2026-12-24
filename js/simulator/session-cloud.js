@@ -196,9 +196,9 @@
     ses.balance = live.balance;
     ses.closedTrades = live.closedTrades;
     ses.openPositions = live.openPositions;
-    ses.appliedStartIso = live.appliedStartIso;
-    ses.appliedEndIso = live.appliedEndIso;
-    ses.rangeKey = (live.appliedStartIso && live.appliedEndIso) ? `${live.appliedStartIso}|${live.appliedEndIso}` : '';
+    if (live.appliedStartIso) ses.appliedStartIso = live.appliedStartIso;
+    if (live.appliedEndIso) ses.appliedEndIso = live.appliedEndIso;
+    ses.rangeKey = (ses.appliedStartIso && ses.appliedEndIso) ? `${ses.appliedStartIso}|${ses.appliedEndIso}` : '';
     ses.peakEquity = Number.isFinite(live.peakEquity) ? live.peakEquity : ses.initialBalance;
     ses.maxDrawdownPct = Number.isFinite(live.maxDrawdownPct) ? live.maxDrawdownPct : 0;
     ses.currentIndex = live.currentIndex;
